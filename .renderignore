@@ -1,0 +1,15 @@
+# Файлы, которые не нужны сервису на Render
+.git
+.gitignore
+.venv
+venv
+__pycache__
+*.py[cod]
+.pytest_cache
+.coverage
+.coverage.*
+htmlcov
+output
+tests
+docs
+*.log

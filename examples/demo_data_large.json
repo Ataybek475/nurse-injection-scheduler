@@ -1,0 +1,408 @@
+{
+  "prescriptions": [
+    {
+      "patient_id": "B001",
+      "patient_name": "Пациент 001",
+      "start": "2026-03-17",
+      "end": "2026-03-25",
+      "interval_days": 2,
+      "tolerance": 0
+    },
+    {
+      "patient_id": "B002",
+      "patient_name": "Пациент 002",
+      "start": "2026-03-14",
+      "end": "2026-03-20",
+      "interval_days": 2,
+      "tolerance": 1
+    },
+    {
+      "patient_id": "B003",
+      "patient_name": "Пациент 003",
+      "start": "2026-03-08",
+      "end": "2026-03-14",
+      "interval_days": 2,
+      "tolerance": 1
+    },
+    {
+      "patient_id": "B004",
+      "patient_name": "Пациент 004",
+      "start": "2026-03-04",
+      "end": "2026-03-10",
+      "interval_days": 2,
+      "tolerance": 0
+    },
+    {
+      "patient_id": "B005",
+      "patient_name": "Пациент 005",
+      "start": "2026-03-13",
+      "end": "2026-03-21",
+      "interval_days": 3,
+      "tolerance": 0
+    },
+    {
+      "patient_id": "B006",
+      "patient_name": "Пациент 006",
+      "start": "2026-03-17",
+      "end": "2026-03-23",
+      "interval_days": 2,
+      "tolerance": 0
+    },
+    {
+      "patient_id": "B007",
+      "patient_name": "Пациент 007",
+      "start": "2026-03-03",
+      "end": "2026-03-09",
+      "interval_days": 2,
+      "tolerance": 1
+    },
+    {
+      "patient_id": "B008",
+      "patient_name": "Пациент 008",
+      "start": "2026-03-13",
+      "end": "2026-03-21",
+      "interval_days": 3,
+      "tolerance": 1
+    },
+    {
+      "patient_id": "B009",
+      "patient_name": "Пациент 009",
+      "start": "2026-03-07",
+      "end": "2026-03-15",
+      "interval_days": 2,
+      "tolerance": 1
+    },
+    {
+      "patient_id": "B010",
+      "patient_name": "Пациент 010",
+      "start": "2026-03-21",
+      "end": "2026-03-29",
+      "interval_days": 2,
+      "tolerance": 0
+    },
+    {
+      "patient_id": "B011",
+      "patient_name": "Пациент 011",
+      "start": "2026-03-06",
+      "end": "2026-03-14",
+      "interval_days": 3,
+      "tolerance": 1
+    },
+    {
+      "patient_id": "B012",
+      "patient_name": "Пациент 012",
+      "start": "2026-03-19",
+      "end": "2026-03-25",
+      "interval_days": 3,
+      "tolerance": 0
+    },
+    {
+      "patient_id": "B013",
+      "patient_name": "Пациент 013",
+      "start": "2026-03-02",
+      "end": "2026-03-10",
+      "interval_days": 2,
+      "tolerance": 0
+    },
+    {
+      "patient_id": "B014",
+      "patient_name": "Пациент 014",
+      "start": "2026-03-23",
+      "end": "2026-03-31",
+      "interval_days": 3,
+      "tolerance": 0
+    },
+    {
+      "patient_id": "B015",
+      "patient_name": "Пациент 015",
+      "start": "2026-03-23",
+      "end": "2026-03-29",
+      "interval_days": 2,
+      "tolerance": 1
+    },
+    {
+      "patient_id": "B016",
+      "patient_name": "Пациент 016",
+      "start": "2026-03-19",
+      "end": "2026-03-27",
+      "interval_days": 2,
+      "tolerance": 0
+    },
+    {
+      "patient_id": "B017",
+      "patient_name": "Пациент 017",
+      "start": "2026-03-10",
+      "end": "2026-03-18",
+      "interval_days": 2,
+      "tolerance": 1
+    },
+    {
+      "patient_id": "B018",
+      "patient_name": "Пациент 018",
+      "start": "2026-03-04",
+      "end": "2026-03-10",
+      "interval_days": 2,
+      "tolerance": 1
+    },
+    {
+      "patient_id": "B019",
+      "patient_name": "Пациент 019",
+      "start": "2026-03-15",
+      "end": "2026-03-21",
+      "interval_days": 2,
+      "tolerance": 1
+    },
+    {
+      "patient_id": "B020",
+      "patient_name": "Пациент 020",
+      "start": "2026-03-16",
+      "end": "2026-03-24",
+      "interval_days": 2,
+      "tolerance": 1
+    },
+    {
+      "patient_id": "B021",
+      "patient_name": "Пациент 021",
+      "start": "2026-03-23",
+      "end": "2026-03-31",
+      "interval_days": 2,
+      "tolerance": 0
+    },
+    {
+      "patient_id": "B022",
+      "patient_name": "Пациент 022",
+      "start": "2026-03-20",
+      "end": "2026-03-28",
+      "interval_days": 3,
+      "tolerance": 1
+    },
+    {
+      "patient_id": "B023",
+      "patient_name": "Пациент 023",
+      "start": "2026-03-09",
+      "end": "2026-03-17",
+      "interval_days": 3,
+      "tolerance": 0
+    },
+    {
+      "patient_id": "B024",
+      "patient_name": "Пациент 024",
+      "start": "2026-03-18",
+      "end": "2026-03-26",
+      "interval_days": 2,
+      "tolerance": 1
+    },
+    {
+      "patient_id": "B025",
+      "patient_name": "Пациент 025",
+      "start": "2026-03-14",
+      "end": "2026-03-20",
+      "interval_days": 2,
+      "tolerance": 1
+    },
+    {
+      "patient_id": "B026",
+      "patient_name": "Пациент 026",
+      "start": "2026-03-05",
+      "end": "2026-03-13",
+      "interval_days": 2,
+      "tolerance": 0
+    },
+    {
+      "patient_id": "B027",
+      "patient_name": "Пациент 027",
+      "start": "2026-03-17",
+      "end": "2026-03-25",
+      "interval_days": 2,
+      "tolerance": 1
+    },
+    {
+      "patient_id": "B028",
+      "patient_name": "Пациент 028",
+      "start": "2026-03-04",
+      "end": "2026-03-12",
+      "interval_days": 3,
+      "tolerance": 0
+    },
+    {
+      "patient_id": "B029",
+      "patient_name": "Пациент 029",
+      "start": "2026-03-15",
+      "end": "2026-03-21",
+      "interval_days": 3,
+      "tolerance": 1
+    },
+    {
+      "patient_id": "B030",
+      "patient_name": "Пациент 030",
+      "start": "2026-03-16",
+      "end": "2026-03-24",
+      "interval_days": 2,
+      "tolerance": 1
+    },
+    {
+      "patient_id": "B031",
+      "patient_name": "Пациент 031",
+      "start": "2026-03-14",
+      "end": "2026-03-22",
+      "interval_days": 2,
+      "tolerance": 0
+    },
+    {
+      "patient_id": "B032",
+      "patient_name": "Пациент 032",
+      "start": "2026-03-09",
+      "end": "2026-03-15",
+      "interval_days": 2,
+      "tolerance": 1
+    },
+    {
+      "patient_id": "B033",
+      "patient_name": "Пациент 033",
+      "start": "2026-03-05",
+      "end": "2026-03-11",
+      "interval_days": 2,
+      "tolerance": 0
+    },
+    {
+      "patient_id": "B034",
+      "patient_name": "Пациент 034",
+      "start": "2026-03-17",
+      "end": "2026-03-25",
+      "interval_days": 2,
+      "tolerance": 1
+    },
+    {
+      "patient_id": "B035",
+      "patient_name": "Пациент 035",
+      "start": "2026-03-03",
+      "end": "2026-03-09",
+      "interval_days": 3,
+      "tolerance": 1
+    },
+    {
+      "patient_id": "B036",
+      "patient_name": "Пациент 036",
+      "start": "2026-03-15",
+      "end": "2026-03-21",
+      "interval_days": 2,
+      "tolerance": 1
+    },
+    {
+      "patient_id": "B037",
+      "patient_name": "Пациент 037",
+      "start": "2026-03-11",
+      "end": "2026-03-19",
+      "interval_days": 2,
+      "tolerance": 0
+    },
+    {
+      "patient_id": "B038",
+      "patient_name": "Пациент 038",
+      "start": "2026-03-18",
+      "end": "2026-03-24",
+      "interval_days": 2,
+      "tolerance": 1
+    },
+    {
+      "patient_id": "B039",
+      "patient_name": "Пациент 039",
+      "start": "2026-03-16",
+      "end": "2026-03-24",
+      "interval_days": 3,
+      "tolerance": 0
+    },
+    {
+      "patient_id": "B040",
+      "patient_name": "Пациент 040",
+      "start": "2026-03-05",
+      "end": "2026-03-13",
+      "interval_days": 3,
+      "tolerance": 0
+    },
+    {
+      "patient_id": "B041",
+      "patient_name": "Пациент 041",
+      "start": "2026-03-13",
+      "end": "2026-03-21",
+      "interval_days": 2,
+      "tolerance": 1
+    },
+    {
+      "patient_id": "B042",
+      "patient_name": "Пациент 042",
+      "start": "2026-03-13",
+      "end": "2026-03-19",
+      "interval_days": 3,
+      "tolerance": 0
+    },
+    {
+      "patient_id": "B043",
+      "patient_name": "Пациент 043",
+      "start": "2026-03-18",
+      "end": "2026-03-26",
+      "interval_days": 3,
+      "tolerance": 1
+    },
+    {
+      "patient_id": "B044",
+      "patient_name": "Пациент 044",
+      "start": "2026-03-17",
+      "end": "2026-03-25",
+      "interval_days": 2,
+      "tolerance": 1
+    },
+    {
+      "patient_id": "B045",
+      "patient_name": "Пациент 045",
+      "start": "2026-03-16",
+      "end": "2026-03-22",
+      "interval_days": 2,
+      "tolerance": 1
+    },
+    {
+      "patient_id": "B046",
+      "patient_name": "Пациент 046",
+      "start": "2026-03-06",
+      "end": "2026-03-14",
+      "interval_days": 3,
+      "tolerance": 0
+    },
+    {
+      "patient_id": "B047",
+      "patient_name": "Пациент 047",
+      "start": "2026-03-10",
+      "end": "2026-03-16",
+      "interval_days": 2,
+      "tolerance": 1
+    },
+    {
+      "patient_id": "B048",
+      "patient_name": "Пациент 048",
+      "start": "2026-03-13",
+      "end": "2026-03-19",
+      "interval_days": 2,
+      "tolerance": 1
+    },
+    {
+      "patient_id": "B049",
+      "patient_name": "Пациент 049",
+      "start": "2026-03-03",
+      "end": "2026-03-09",
+      "interval_days": 2,
+      "tolerance": 1
+    },
+    {
+      "patient_id": "B050",
+      "patient_name": "Пациент 050",
+      "start": "2026-03-10",
+      "end": "2026-03-18",
+      "interval_days": 2,
+      "tolerance": 1
+    }
+  ],
+  "settings": {
+    "max_per_day": 20,
+    "week_start": "2026-03-02"
+  }
+}

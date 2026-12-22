@@ -1,0 +1,80 @@
+{
+  "prescriptions": [
+    {
+      "patient_id": "P001",
+      "patient_name": "Иванов И.И.",
+      "start": "2026-03-03",
+      "end": "2026-03-15",
+      "interval_days": 2,
+      "tolerance": 1
+    },
+    {
+      "patient_id": "P002",
+      "patient_name": "Петрова А.С.",
+      "start": "2026-03-03",
+      "end": "2026-03-13",
+      "interval_days": 1,
+      "tolerance": 0
+    },
+    {
+      "patient_id": "P003",
+      "patient_name": "Смирнов Д.В.",
+      "start": "2026-03-03",
+      "end": "2026-03-17",
+      "interval_days": 3,
+      "tolerance": 1
+    },
+    {
+      "patient_id": "P004",
+      "patient_name": "Кузнецова Е.А.",
+      "start": "2026-03-04",
+      "end": "2026-03-18",
+      "interval_days": 2,
+      "tolerance": 1
+    },
+    {
+      "patient_id": "P005",
+      "patient_name": "Соколов М.Н.",
+      "start": "2026-03-05",
+      "end": "2026-03-19",
+      "interval_days": 1,
+      "tolerance": 1
+    },
+    {
+      "patient_id": "P006",
+      "patient_name": "Попова О.И.",
+      "start": "2026-03-06",
+      "end": "2026-03-20",
+      "interval_days": 3,
+      "tolerance": 0
+    },
+    {
+      "patient_id": "P007",
+      "patient_name": "Лебедев К.П.",
+      "start": "2026-03-03",
+      "end": "2026-03-21",
+      "interval_days": 2,
+      "tolerance": 1
+    },
+    {
+      "patient_id": "P008",
+      "patient_name": "Козлова Н.В.",
+      "start": "2026-03-04",
+      "end": "2026-03-17",
+      "interval_days": 1,
+      "tolerance": 1
+    },
+    {
+      "patient_id": "P009",
+      "patient_name": "Новиков С.А.",
+      "start": "2026-03-09",
+      "end": "2026-03-21",
+      "interval_days": 2,
+      "tolerance": 0
+    }
+  ],
+  "settings": {
+    "max_per_day": 8,
+    "week_start": "2026-03-02"
+  }
+}

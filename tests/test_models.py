@@ -14,50 +14,128 @@ def test_prescription_defaults_and_to_dict() -> None:
     presc = Prescription(
         patient_id="P001",
         patient_name="Иванов И.И.",
-        start=date(2026, 3, 1),
-        end=date(2026, 3, 10),
+        start_date=date(2026, 3, 1),
         interval_days=2,
+        injection_count=5,
     )
     assert presc.tolerance == 0
+    assert presc.start == date(2026, 3, 1)
+    assert presc.calculated_end_date == date(2026, 3, 9)
+    assert presc.end == date(2026, 3, 9)
     assert presc.to_dict() == {
         "patient_id": "P001",
         "patient_name": "Иванов И.И.",
+        "start_date": "2026-03-01",
         "start": "2026-03-01",
-        "end": "2026-03-10",
+        "end_date": "2026-03-09",
+        "end": "2026-03-09",
         "interval_days": 2,
+        "injection_count": 5,
         "tolerance": 0,
     }
 
 
-def test_prescription_from_dict_with_tolerance() -> None:
+def test_calculated_end_date_formula() -> None:
+    presc = Prescription("P010", "Тестов Т.Т.", date(2026, 3, 3), 2, 5, 1)
+    assert presc.calculated_end_date == date(2026, 3, 3) + (date(2026, 3, 11) - date(2026, 3, 3))
+    assert (presc.calculated_end_date - presc.start_date).days == 8
+    single = Prescription("P011", "Один У.У.", date(2026, 3, 3), 7, 1)
+    assert single.calculated_end_date == date(2026, 3, 3)
+
+
+def test_prescription_from_dict_new_format() -> None:
+    presc = Prescription.from_dict(
+        {
+            "patient_id": "P010",
+            "patient_name": "Тестов Т.Т.",
+            "start_date": "2026-03-03",
+            "interval_days": 2,
+            "injection_count": 5,
+            "tolerance": 1,
+        }
+    )
+    assert presc.start_date == date(2026, 3, 3)
+    assert presc.interval_days == 2
+    assert presc.injection_count == 5
+    assert presc.tolerance == 1
+    assert presc.calculated_end_date == date(2026, 3, 11)
+
+
+def test_prescription_from_dict_start_alias() -> None:
     presc = Prescription.from_dict(
         {
             "patient_id": "P002",
             "patient_name": "Петрова А.С.",
             "start": "2026-03-02",
-            "end": "2026-03-12",
-            "interval_days": 1,
+            "interval_days": 3,
+            "injection_count": 4,
+        }
+    )
+    assert presc.start_date == date(2026, 3, 2)
+    assert presc.injection_count == 4
+    assert presc.tolerance == 0
+
+
+def test_prescription_from_dict_legacy_end_computes_count() -> None:
+    presc = Prescription.from_dict(
+        {
+            "patient_id": "P002",
+            "patient_name": "Петрова А.С.",
+            "start": "2026-03-03",
+            "end": "2026-03-15",
+            "interval_days": 2,
             "tolerance": 1,
         }
     )
-    assert presc.start == date(2026, 3, 2)
-    assert presc.end == date(2026, 3, 12)
-    assert presc.interval_days == 1
+    assert presc.start_date == date(2026, 3, 3)
+    assert presc.injection_count == 7
     assert presc.tolerance == 1
+    assert presc.calculated_end_date == date(2026, 3, 15)
+
+
+def test_prescription_from_dict_legacy_end_off_grid() -> None:
+    presc = Prescription.from_dict(
+        {
+            "patient_id": "P003",
+            "patient_name": "Смирнов Д.В.",
+            "start": "2026-03-01",
+            "end": "2026-03-06",
+            "interval_days": 2,
+        }
+    )
+    assert presc.injection_count == 3
+    assert presc.calculated_end_date == date(2026, 3, 5)
+
+
+def test_prescription_from_dict_injection_count_wins_over_end() -> None:
+    presc = Prescription.from_dict(
+        {
+            "patient_id": "P004",
+            "patient_name": "Кузнецова Е.А.",
+            "start": "2026-03-03",
+            "end": "2026-03-20",
+            "interval_days": 2,
+            "injection_count": 5,
+        }
+    )
+    assert presc.injection_count == 5
+    assert presc.calculated_end_date == date(2026, 3, 11)
 
 
 @pytest.mark.parametrize(
     "kwargs",
     [
-        {"patient_id": "", "patient_name": "Иванов", "start": date(2026, 3, 1), "end": date(2026, 3, 2), "interval_days": 1},
-        {"patient_id": "P1", "patient_name": "  ", "start": date(2026, 3, 1), "end": date(2026, 3, 2), "interval_days": 1},
-        {"patient_id": "P1", "patient_name": "Иванов", "start": date(2026, 3, 3), "end": date(2026, 3, 2), "interval_days": 1},
-        {"patient_id": "P1", "patient_name": "Иванов", "start": date(2026, 3, 1), "end": date(2026, 3, 2), "interval_days": 0},
-        {"patient_id": "P1", "patient_name": "Иванов", "start": date(2026, 3, 1), "end": date(2026, 3, 2), "interval_days": 1, "tolerance": -1},
-        {"patient_id": "P1", "patient_name": "Иванов", "start": datetime(2026, 3, 1, 9), "end": date(2026, 3, 2), "interval_days": 1},
-        {"patient_id": "P1", "patient_name": "Иванов", "start": "2026-03-01", "end": date(2026, 3, 2), "interval_days": 1},
-        {"patient_id": "P1", "patient_name": "Иванов", "start": date(2026, 3, 1), "end": date(2026, 3, 2), "interval_days": True},
-        {"patient_id": "P1", "patient_name": "Иванов", "start": date(2026, 3, 1), "end": date(2026, 3, 2), "interval_days": 1, "tolerance": 1.5},
+        {"patient_id": "", "patient_name": "Иванов", "start_date": date(2026, 3, 1), "interval_days": 1, "injection_count": 1},
+        {"patient_id": "P1", "patient_name": "  ", "start_date": date(2026, 3, 1), "interval_days": 1, "injection_count": 1},
+        {"patient_id": "P1", "patient_name": "Иванов", "start_date": "2026-03-01", "interval_days": 1, "injection_count": 1},
+        {"patient_id": "P1", "patient_name": "Иванов", "start_date": datetime(2026, 3, 1, 9), "interval_days": 1, "injection_count": 1},
+        {"patient_id": "P1", "patient_name": "Иванов", "start_date": date(2026, 3, 1), "interval_days": 0, "injection_count": 1},
+        {"patient_id": "P1", "patient_name": "Иванов", "start_date": date(2026, 3, 1), "interval_days": True, "injection_count": 1},
+        {"patient_id": "P1", "patient_name": "Иванов", "start_date": date(2026, 3, 1), "interval_days": 1, "injection_count": 0},
+        {"patient_id": "P1", "patient_name": "Иванов", "start_date": date(2026, 3, 1), "interval_days": 1, "injection_count": -2},
+        {"patient_id": "P1", "patient_name": "Иванов", "start_date": date(2026, 3, 1), "interval_days": 1, "injection_count": True},
+        {"patient_id": "P1", "patient_name": "Иванов", "start_date": date(2026, 3, 1), "interval_days": 1, "injection_count": 1, "tolerance": -1},
+        {"patient_id": "P1", "patient_name": "Иванов", "start_date": date(2026, 3, 1), "interval_days": 1, "injection_count": 1, "tolerance": 1.5},
     ],
 )
 def test_prescription_validation(kwargs: dict) -> None:
@@ -70,8 +148,12 @@ def test_prescription_validation(kwargs: dict) -> None:
     [
         (["not", "object"], "JSON-объектом"),
         ({"patient_name": "Иванов"}, "отсутствуют"),
-        ({"patient_id": "P1", "patient_name": "Иванов", "start": "01.03.2026", "end": "2026-03-02", "interval_days": 1}, "YYYY-MM-DD"),
-        ({"patient_id": "P1", "patient_name": "Иванов", "start": 20260301, "end": "2026-03-02", "interval_days": 1}, "YYYY-MM-DD"),
+        ({"patient_id": "P1", "patient_name": "Иванов", "start_date": "2026-03-01", "interval_days": 1}, "injection_count"),
+        ({"patient_id": "P1", "patient_name": "Иванов", "start_date": "01.03.2026", "interval_days": 1, "injection_count": 1}, "YYYY-MM-DD"),
+        ({"patient_id": "P1", "patient_name": "Иванов", "start_date": 20260301, "interval_days": 1, "injection_count": 1}, "YYYY-MM-DD"),
+        ({"patient_id": "P1", "patient_name": "Иванов", "start": "2026-03-01", "end": "01.03.2026", "interval_days": 1}, "YYYY-MM-DD"),
+        ({"patient_id": "P1", "patient_name": "Иванов", "start": "2026-03-05", "end": "2026-03-01", "interval_days": 1}, "injection_count"),
+        ({"patient_id": "P1", "patient_name": "Иванов", "start": "2026-03-01", "end": "2026-03-05", "interval_days": 0}, "interval_days"),
     ],
 )
 def test_prescription_from_dict_errors(payload: object, fragment: str) -> None:

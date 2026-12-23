@@ -23,6 +23,7 @@ import subprocess
 import sys
 import threading
 from contextlib import contextmanager
+from datetime import date
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -73,7 +74,7 @@ app = FastAPI(
         "Интерактивный планировщик уколов для медсестры: назначения, "
         "календарь, статусы выполнения, метрики, бенчмарк и статические файлы."
     ),
-    version="0.2.0",
+    version="0.3.0",
 )
 
 _demo_lock = threading.RLock()
@@ -200,7 +201,11 @@ def run_demo(output_dir: str | Path | None = None) -> None:
 
 
 def compute_demo_metrics() -> dict[str, Any]:
-    """Посчитать метрики демо-расписания напрямую через пакет scheduler."""
+    """Посчитать метрики демо-расписания напрямую через пакет scheduler.
+
+    Жёсткого лимита и конфликтов больше нет: возвращаются только
+    равномерность распределения (max/avg/std/imbalance).
+    """
     # Импорт внутри функции: не загружаем matplotlib при старте сервера.
     from scheduler.cli import build_demo_data, parse_input
     from scheduler.generator import generate_all
@@ -212,7 +217,6 @@ def compute_demo_metrics() -> dict[str, Any]:
     schedule = greedy_schedule(injections, settings["max_per_day"])
     if schedule is None:  # pragma: no cover - greedy всегда возвращает расписание
         raise CommandError("Greedy-алгоритм не вернул расписание для демо-данных")
-    conflicts = sum(1 for injection in schedule.injections if injection.conflict)
     imbalance = schedule.max_load - schedule.avg_load
     return {
         "total_injections": len(schedule.injections),
@@ -220,7 +224,6 @@ def compute_demo_metrics() -> dict[str, Any]:
         "avg_load": round(float(schedule.avg_load), 6),
         "std_load": round(float(schedule.std_load), 6),
         "imbalance": round(float(imbalance), 6),
-        "conflicts": int(conflicts),
     }
 
 
@@ -394,23 +397,44 @@ async def api_update_injection_status(
 
 
 @app.get("/api/schedule")
-def api_schedule() -> JSONResponse:
-    """Текущее расписание: дни, уколы, статусы и метрики."""
+def api_schedule(on_date: str | None = None) -> JSONResponse:
+    """Текущее расписание: дни, уколы, статусы и метрики.
+
+    Необязательный query-параметр ``on_date=YYYY-MM-DD`` фильтрует дни и
+    уколы на указанную дату и добавляет сводку ``on_date``.
+    """
+    target: date | None = None
+    if on_date is not None:
+        try:
+            target = date.fromisoformat(on_date)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=400,
+                detail="Параметр 'on_date' должен быть датой в формате YYYY-MM-DD",
+            ) from exc
     with _db_connection() as conn:
-        payload = storage.schedule_payload(conn)
+        payload = storage.schedule_payload(conn, on_date=target)
+    return JSONResponse(content=payload)
+
+
+@app.get("/api/today")
+def api_today() -> JSONResponse:
+    """Уколы на сегодня: ``{date, total, done, pending, items}``."""
+    with _db_connection() as conn:
+        payload = storage.get_today_payload(conn)
     return JSONResponse(content=payload)
 
 
 @app.get("/api/settings")
 def api_get_settings() -> JSONResponse:
-    """Настройки интерфейса: лимит уколов в день."""
+    """Настройки интерфейса: ориентир высокой нагрузки и флаг пересчёта."""
     with _db_connection() as conn:
         return JSONResponse(content=storage.get_settings(conn))
 
 
 @app.post("/api/settings")
 async def api_set_settings(request: Request) -> JSONResponse:
-    """Сохранить лимит уколов в день (max_per_day)."""
+    """Сохранить ориентир высокой нагрузки ``max_per_day`` (не ограничение)."""
     payload = await _read_json(request)
     if not isinstance(payload, dict):
         raise HTTPException(

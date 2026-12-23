@@ -61,8 +61,12 @@ def test_html_calendar_writes_file_with_highlighting(tmp_path) -> None:
     assert '<tr class="overloaded">' in content
     assert "Опасный &lt;script&gt;" in content
     assert "<script>" not in content
-    assert "Перегруженные дни" in content
-    assert "из 2" in content
+    assert "Разброс (std)" in content
+    assert "Ориентир нагрузки" in content
+    assert "Ориентир высокой нагрузки: 2" in content
+    assert "Выше ориентира" in content
+    assert "Перегруженные дни" not in content
+    assert "Конфликты" not in content
 
 
 def test_html_calendar_full_and_empty_classes(tmp_path) -> None:

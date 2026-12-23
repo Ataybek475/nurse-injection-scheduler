@@ -3,13 +3,19 @@
 Файл базы по умолчанию — ``data/app.db`` (папка исключена из Git).
 Таблицы:
 
-* ``prescriptions`` — назначения врача (активные и отменённые);
+* ``prescriptions`` — назначения врача: ``start_date``, ``interval_days``,
+  ``injection_count``, ``tolerance``, статус (активные и отменённые);
 * ``injection_status`` — уколы, их даты и статусы (pending/done/cancelled);
-* ``settings`` — настройки интерфейса (``max_per_day``, ``needs_rebuild``).
+* ``settings`` — ориентир высокой нагрузки ``max_per_day`` и ``needs_rebuild``.
 
-Алгоритмы ``greedy`` и ``exact`` не меняются: хранилище только готовит для
-них входные данные, а затем сохраняет результат. Уже отмеченные ``done``
-уколы фиксируются на своей дате и учитываются как занятая нагрузка.
+Дата окончания курса не хранится: она вычисляется как
+``start_date + (injection_count - 1) * interval_days``. Если существующая
+база создана по старой схеме (с обязательным ``end_date``), при открытии
+таблицы автоматически пересоздаются и демо-данные загружаются заново.
+
+Жёсткого лимита уколов в день нет: ``max_per_day`` — только ориентир для
+подсветки высокой нагрузки. Уже отмеченные ``done`` уколы фиксируются на
+своей дате и учитываются как занятая нагрузка.
 """
 
 from __future__ import annotations
@@ -20,7 +26,7 @@ import sqlite3
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 
 from scheduler.generator import generate_injections
 from scheduler.greedy import greedy_schedule
@@ -42,6 +48,17 @@ WEEKDAY_NAMES = (
     "Воскресенье",
 )
 
+REQUIRED_PRESCRIPTION_COLUMNS = {
+    "id",
+    "patient_id",
+    "patient_name",
+    "start_date",
+    "interval_days",
+    "injection_count",
+    "tolerance",
+    "status",
+}
+
 logger = logging.getLogger("scheduler.web")
 
 SCHEMA = """
@@ -50,8 +67,8 @@ CREATE TABLE IF NOT EXISTS prescriptions (
     patient_id TEXT NOT NULL,
     patient_name TEXT NOT NULL,
     start_date TEXT NOT NULL,
-    end_date TEXT NOT NULL,
     interval_days INTEGER NOT NULL,
+    injection_count INTEGER NOT NULL,
     tolerance INTEGER NOT NULL DEFAULT 0,
     status TEXT NOT NULL DEFAULT 'active'
 );
@@ -93,11 +110,39 @@ def connect(db_path: str | Path) -> sqlite3.Connection:
     return conn
 
 
+def _prescription_schema_compatible(conn: sqlite3.Connection) -> bool:
+    """Проверить, что таблица prescriptions соответствует новой схеме."""
+    columns = {
+        row["name"]
+        for row in conn.execute("PRAGMA table_info(prescriptions)").fetchall()
+    }
+    return (
+        REQUIRED_PRESCRIPTION_COLUMNS <= columns
+        and "end_date" not in columns
+    )
+
+
+def _reset_database(conn: sqlite3.Connection) -> None:
+    """Удалить несовместимые таблицы и создать новую схему."""
+    conn.executescript(
+        "DROP TABLE IF EXISTS injection_status;\n"
+        "DROP TABLE IF EXISTS prescriptions;\n"
+        "DROP TABLE IF EXISTS settings;\n"
+    )
+    conn.executescript(SCHEMA)
+    logger.warning(
+        "Обнаружена несовместимая схема SQLite: таблицы пересозданы, "
+        "демо-данные загружаются заново"
+    )
+
+
 def open_db(db_path: str | Path) -> sqlite3.Connection:
-    """Открыть базу, создать таблицы и загрузить демо-данные, если она пуста."""
+    """Открыть базу, проверить схему и загрузить демо-данные, если она пуста."""
     conn = connect(db_path)
     try:
         conn.executescript(SCHEMA)
+        if not _prescription_schema_compatible(conn):
+            _reset_database(conn)
         count = conn.execute("SELECT COUNT(*) FROM prescriptions").fetchone()[0]
         if count == 0:
             _seed_demo(conn)
@@ -167,14 +212,15 @@ def _insert_prescription_row(conn: sqlite3.Connection, presc: Prescription) -> i
     """Вставить строку назначения и вернуть её id."""
     cursor = conn.execute(
         "INSERT INTO prescriptions "
-        "(patient_id, patient_name, start_date, end_date, interval_days, tolerance, status) "
+        "(patient_id, patient_name, start_date, interval_days, "
+        "injection_count, tolerance, status) "
         "VALUES (?, ?, ?, ?, ?, ?, 'active')",
         (
             presc.patient_id,
             presc.patient_name,
-            presc.start.isoformat(),
-            presc.end.isoformat(),
+            presc.start_date.isoformat(),
             presc.interval_days,
+            presc.injection_count,
             presc.tolerance,
         ),
     )
@@ -183,36 +229,50 @@ def _insert_prescription_row(conn: sqlite3.Connection, presc: Prescription) -> i
 
 def _prescription_dict(row: sqlite3.Row) -> dict[str, Any]:
     """Преобразовать строку назначения в JSON-совместимый словарь."""
+    start = date.fromisoformat(row["start_date"])
+    interval_days = int(row["interval_days"])
+    injection_count = int(row["injection_count"])
+    end = start + timedelta(days=(injection_count - 1) * interval_days)
+    start_iso = start.isoformat()
+    end_iso = end.isoformat()
     return {
         "id": row["id"],
         "patient_id": row["patient_id"],
         "patient_name": row["patient_name"],
-        "start": row["start_date"],
-        "end": row["end_date"],
-        "start_date": row["start_date"],
-        "end_date": row["end_date"],
-        "interval_days": row["interval_days"],
+        "start": start_iso,
+        "end": end_iso,
+        "start_date": start_iso,
+        "end_date": end_iso,
+        "calculated_end_date": end_iso,
+        "interval_days": interval_days,
+        "injection_count": injection_count,
         "tolerance": row["tolerance"],
         "status": row["status"],
     }
 
 
+_INJECTION_SELECT = (
+    "SELECT i.*, p.patient_name AS patient_name, "
+    "p.status AS prescription_status, p.tolerance AS tolerance, "
+    "p.interval_days AS interval_days, "
+    "p.injection_count AS injection_count, "
+    "p.start_date AS prescription_start_date "
+    "FROM injection_status i "
+    "JOIN prescriptions p ON p.id = i.prescription_id "
+)
+
+
 def _injection_row(conn: sqlite3.Connection, injection_id: int) -> sqlite3.Row | None:
     """Получить строку укола вместе с данными его назначения."""
     return conn.execute(
-        "SELECT i.*, p.patient_name AS patient_name, "
-        "p.status AS prescription_status, p.tolerance AS tolerance "
-        "FROM injection_status i "
-        "JOIN prescriptions p ON p.id = i.prescription_id "
-        "WHERE i.id = ?",
+        _INJECTION_SELECT + "WHERE i.id = ?",
         (injection_id,),
     ).fetchone()
 
 
-def _injection_dict(row: sqlite3.Row, day_load: dict[str, int], limit: int) -> dict[str, Any]:
+def _injection_dict(row: sqlite3.Row) -> dict[str, Any]:
     """Преобразовать строку укола в JSON-совместимый словарь."""
     day = row["scheduled_date"] or row["ideal_date"]
-    status = row["status"]
     return {
         "id": row["id"],
         "prescription_id": row["prescription_id"],
@@ -220,10 +280,13 @@ def _injection_dict(row: sqlite3.Row, day_load: dict[str, int], limit: int) -> d
         "patient_name": row["patient_name"],
         "ideal_date": row["ideal_date"],
         "scheduled_date": day,
-        "status": status,
+        "status": row["status"],
         "completed_at": row["completed_at"],
         "prescription_status": row["prescription_status"],
-        "conflict": bool(status != "cancelled" and day_load.get(day, 0) > limit),
+        "interval_days": row["interval_days"],
+        "injection_count": row["injection_count"],
+        "tolerance": row["tolerance"],
+        "conflict": False,
     }
 
 
@@ -243,7 +306,7 @@ def set_setting(conn: sqlite3.Connection, key: str, value: str) -> None:
 
 
 def get_max_per_day(conn: sqlite3.Connection) -> int:
-    """Вернуть действующий лимит уколов в день."""
+    """Вернуть ориентир высокой нагрузки в день (не ограничение)."""
     raw = get_setting(conn, "max_per_day")
     try:
         value = int(raw) if raw is not None else DEFAULT_MAX_PER_DAY
@@ -261,13 +324,12 @@ def get_settings(conn: sqlite3.Connection) -> dict[str, Any]:
 
 
 def set_max_per_day(conn: sqlite3.Connection, value: Any) -> dict[str, Any]:
-    """Сохранить лимит уколов в день и пометить расписание к пересчёту."""
+    """Сохранить ориентир высокой нагрузки (на расписание не влияет)."""
     if isinstance(value, bool) or not isinstance(value, int):
         raise ValueError("max_per_day должен быть целым числом")
     if value < 1:
         raise ValueError("max_per_day должен быть >= 1")
     set_setting(conn, "max_per_day", str(value))
-    set_setting(conn, "needs_rebuild", "1")
     conn.commit()
     return get_settings(conn)
 
@@ -279,7 +341,7 @@ def list_prescriptions(conn: sqlite3.Connection) -> list[dict[str, Any]]:
 
 
 def add_prescription(conn: sqlite3.Connection, presc: Prescription) -> dict[str, Any]:
-    """Добавить назначение и предварительные уколы (по идеальным датам)."""
+    """Добавить назначение, создать уколы и сразу пересчитать расписание greedy."""
     prescription_id = _insert_prescription_row(conn, presc)
     for injection in generate_injections(presc):
         ideal = injection.ideal_date.isoformat()
@@ -291,6 +353,8 @@ def add_prescription(conn: sqlite3.Connection, presc: Prescription) -> dict[str,
         )
     set_setting(conn, "needs_rebuild", "1")
     conn.commit()
+    # Новое назначение сразу распределяется по дням без ручного пересчёта.
+    rebuild_schedule(conn, algorithm="greedy")
     row = conn.execute(
         "SELECT * FROM prescriptions WHERE id = ?", (prescription_id,)
     ).fetchone()
@@ -369,44 +433,86 @@ def update_injection_status(
         "status": updated["status"],
         "completed_at": updated["completed_at"],
         "prescription_status": updated["prescription_status"],
+        "interval_days": updated["interval_days"],
+        "injection_count": updated["injection_count"],
+        "tolerance": updated["tolerance"],
     }
+
+
+def get_today_payload(
+    conn: sqlite3.Connection, on_date: date | None = None
+) -> dict[str, Any]:
+    """Список уколов на указанную дату (по умолчанию — на сегодня).
+
+    Возвращает ``{date, weekday_name, total, done, pending, items}``.
+    Отменённые уколы не попадают в список; выполненные и ожидающие —
+    попадают. Дата берётся по локальному времени сервера.
+    """
+    day = on_date or date.today()
+    iso = day.isoformat()
+    rows = conn.execute(
+        _INJECTION_SELECT
+        + "WHERE COALESCE(i.scheduled_date, i.ideal_date) = ? "
+        "AND i.status != 'cancelled' "
+        "ORDER BY i.id",
+        (iso,),
+    ).fetchall()
+    items = [_injection_dict(row) for row in rows]
+    done = sum(1 for item in items if item["status"] == "done")
+    pending = sum(1 for item in items if item["status"] == "pending")
+    return {
+        "date": iso,
+        "weekday_name": WEEKDAY_NAMES[day.weekday()],
+        "total": len(items),
+        "done": done,
+        "pending": pending,
+        "items": items,
+    }
+
+
+def _pending_dates_from_schedule(
+    pending: list[Injection], scheduled_injections: list[Injection]
+) -> list[date]:
+    """Сопоставить даты результата алгоритма исходным уколам ``pending``."""
+    buckets: dict[tuple[str, date, int], list[int]] = defaultdict(list)
+    for index, injection in enumerate(pending):
+        key = (injection.patient_id, injection.ideal_date, injection.tolerance)
+        buckets[key].append(index)
+    dates: list[date | None] = [None] * len(pending)
+    for result in scheduled_injections:
+        key = (result.patient_id, result.ideal_date, result.tolerance)
+        bucket = buckets.get(key)
+        if bucket:
+            index = bucket.pop(0)
+            dates[index] = result.scheduled_date or result.ideal_date
+    return [
+        day if day is not None else pending[index].ideal_date
+        for index, day in enumerate(dates)
+    ]
 
 
 def _greedy_dates(
     pending: list[Injection],
-    fixed_load: dict[date, int],
+    fixed_items: list[dict[str, Any]],
     max_per_day: int,
 ) -> list[date]:
-    """Жадный алгоритм с уже занятыми днями (зафиксированные done-уколы).
+    """Жадный алгоритм с зафиксированными done-уколами.
 
-    Правила выбора дня совпадают с ``scheduler.greedy.greedy_schedule``:
-    минимальная нагрузка, затем ближайший к идеальной дате день, затем
-    более ранний день. Укол сверх лимита всё равно ставится в день с
-    минимальной нагрузкой.
+    Выполненные уколы остаются на своей дате, занимают место в дне и
+    запрещают повторный укол тому же пациенту в этот день.
     """
-    ordered = sorted(range(len(pending)), key=lambda index: pending[index].ideal_date)
-    load: dict[date, int] = defaultdict(int)
-    for day, count in fixed_load.items():
-        load[day] += count
-
-    result: list[date] = [date.min] * len(pending)
-    for index in ordered:
-        injection = pending[index]
-        candidates = [
-            injection.ideal_date + timedelta(days=offset)
-            for offset in range(-injection.tolerance, injection.tolerance + 1)
-        ]
-        chosen = min(
-            candidates,
-            key=lambda day: (
-                load[day],
-                abs((day - injection.ideal_date).days),
-                day,
-            ),
+    fixed_injections = [
+        Injection(
+            patient_id=item["patient_id"],
+            patient_name=item["patient_name"],
+            ideal_date=item["date"],
+            scheduled_date=item["date"],
+            tolerance=0,
         )
-        load[chosen] += 1
-        result[index] = chosen
-    return result
+        for item in fixed_items
+    ]
+    schedule = greedy_schedule(pending, max_per_day, fixed=fixed_injections)
+    return _pending_dates_from_schedule(pending, schedule.injections)
 
 
 def _exact_dates(
@@ -420,7 +526,7 @@ def _exact_dates(
     Выполненные уколы передаются в ``exact_schedule`` как задачи с
     ``tolerance = 0`` и датой, равной фактической дате выполнения: так они
     занимают место в дне и не могут быть перенесены. Возвращает даты для
-    ``pending`` или ``None``, если допустимое расписание не найдено.
+    ``pending`` или ``None`` при сбое поиска.
     """
     from scheduler.exact import exact_schedule
 
@@ -429,6 +535,7 @@ def _exact_dates(
             patient_id=item["patient_id"],
             patient_name=item["patient_name"],
             ideal_date=item["date"],
+            scheduled_date=item["date"],
             tolerance=0,
         )
         for item in fixed_items
@@ -440,22 +547,7 @@ def _exact_dates(
     )
     if schedule is None:
         return None
-
-    remaining: dict[tuple[str, date, int], list[int]] = defaultdict(list)
-    for index, injection in enumerate(pending):
-        key = (injection.patient_id, injection.ideal_date, injection.tolerance)
-        remaining[key].append(index)
-
-    dates: list[date | None] = [None] * len(pending)
-    for result in schedule.injections:
-        key = (result.patient_id, result.ideal_date, result.tolerance)
-        bucket = remaining.get(key)
-        if bucket:
-            index = bucket.pop(0)
-            dates[index] = result.scheduled_date or result.ideal_date
-    if any(day is None for day in dates):
-        return None
-    return [day for day in dates if day is not None]
+    return _pending_dates_from_schedule(pending, schedule.injections)
 
 
 def rebuild_schedule(
@@ -464,7 +556,11 @@ def rebuild_schedule(
     max_per_day: Any = None,
     time_limit_sec: float = 5.0,
 ) -> dict[str, Any]:
-    """Пересчитать расписание по всем активным назначениям."""
+    """Пересчитать расписание по всем активным назначениям.
+
+    ``max_per_day`` — необязательный ориентир для подсветки высокой
+    нагрузки, а не запрет: алгоритм всегда ставит все уколы.
+    """
     if not isinstance(algorithm, str) or algorithm.lower() not in ("greedy", "exact"):
         raise ValueError("algorithm должен быть 'greedy' или 'exact'")
     algorithm = algorithm.lower()
@@ -487,14 +583,12 @@ def rebuild_schedule(
         "FROM injection_status i JOIN prescriptions p ON p.id = i.prescription_id "
         "WHERE i.status = 'done' ORDER BY i.id"
     ).fetchall()
-    fixed_load: dict[date, int] = defaultdict(int)
     fixed_items: list[dict[str, Any]] = []
     for row in done_rows:
         day_iso = row["scheduled_date"] or row["ideal_date"]
         if not day_iso:
             continue
         day = date.fromisoformat(day_iso)
-        fixed_load[day] += 1
         fixed_items.append(
             {
                 "patient_id": row["patient_id"],
@@ -508,12 +602,16 @@ def rebuild_schedule(
         presc = Prescription(
             patient_id=presc_row["patient_id"],
             patient_name=presc_row["patient_name"],
-            start=date.fromisoformat(presc_row["start_date"]),
-            end=date.fromisoformat(presc_row["end_date"]),
+            start_date=date.fromisoformat(presc_row["start_date"]),
             interval_days=presc_row["interval_days"],
+            injection_count=presc_row["injection_count"],
             tolerance=presc_row["tolerance"],
         )
         ideal_dates = [injection.ideal_date for injection in generate_injections(presc)]
+        tolerance_by_ideal = {
+            injection.ideal_date.isoformat(): injection.tolerance
+            for injection in generate_injections(presc)
+        }
         ideal_set = {day.isoformat() for day in ideal_dates}
 
         existing = conn.execute(
@@ -548,7 +646,7 @@ def rebuild_schedule(
                     "patient_id": presc.patient_id,
                     "patient_name": presc.patient_name,
                     "ideal_date": ideal,
-                    "tolerance": presc.tolerance,
+                    "tolerance": tolerance_by_ideal[iso],
                 }
             )
 
@@ -564,16 +662,14 @@ def rebuild_schedule(
 
     dates: list[date] = []
     if pending_injections:
-        dates = _greedy_dates(pending_injections, fixed_load, limit)
+        dates = _greedy_dates(pending_injections, fixed_items, limit)
         if algorithm == "exact":
             exact_result = _exact_dates(
                 pending_injections, fixed_items, limit, float(time_limit_sec)
             )
             if exact_result is None:
                 logger.warning(
-                    "Точный алгоритм не нашёл допустимого расписания, "
-                    "используется greedy (лимит %s)",
-                    limit,
+                    "Точный алгоритм не вернул расписание, используется greedy"
                 )
             else:
                 dates = exact_result
@@ -606,14 +702,17 @@ def rebuild_schedule(
     return payload
 
 
-def schedule_payload(conn: sqlite3.Connection) -> dict[str, Any]:
-    """Собрать расписание, метрики и календарь по дням для GET /api/schedule."""
+def schedule_payload(
+    conn: sqlite3.Connection, on_date: date | None = None
+) -> dict[str, Any]:
+    """Собрать расписание, метрики и календарь по дням для GET /api/schedule.
+
+    Если передан ``on_date``, поля ``days`` и ``injections`` фильтруются на
+    этот день, а в ответ добавляется сводка ``on_date`` (как в /api/today).
+    """
     rows = conn.execute(
-        "SELECT i.*, p.patient_name AS patient_name, "
-        "p.status AS prescription_status, p.tolerance AS tolerance "
-        "FROM injection_status i "
-        "JOIN prescriptions p ON p.id = i.prescription_id "
-        "ORDER BY COALESCE(i.scheduled_date, i.ideal_date), i.id"
+        _INJECTION_SELECT
+        + "ORDER BY COALESCE(i.scheduled_date, i.ideal_date), i.id"
     ).fetchall()
     limit = get_max_per_day(conn)
 
@@ -645,7 +744,8 @@ def schedule_payload(conn: sqlite3.Connection) -> dict[str, Any]:
     for row in rows:
         if row["status"] in counts:
             counts[row["status"]] += 1
-    overloaded = sum(1 for value in load.values() if value > limit)
+    today = get_today_payload(conn)
+
     metrics = {
         "total_injections": counts["pending"] + counts["done"],
         "pending": counts["pending"],
@@ -655,8 +755,9 @@ def schedule_payload(conn: sqlite3.Connection) -> dict[str, Any]:
         "avg_load": round(float(metrics_raw["avg_load"]), 6),
         "std_load": round(float(metrics_raw["std_load"]), 6),
         "imbalance": round(float(metrics_raw["imbalance"]), 6),
-        "overloaded_days": int(overloaded),
-        "conflicts": int(overloaded),
+        "today_total": today["total"],
+        "today_done": today["done"],
+        "today_pending": today["pending"],
     }
 
     flat: list[dict[str, Any]] = []
@@ -667,7 +768,7 @@ def schedule_payload(conn: sqlite3.Connection) -> dict[str, Any]:
         if not day:
             continue
         all_dates.add(day)
-        item = _injection_dict(row, load, limit)
+        item = _injection_dict(row)
         flat.append(item)
         by_day[day].append(item)
 
@@ -688,19 +789,37 @@ def schedule_payload(conn: sqlite3.Connection) -> dict[str, Any]:
                     "weekday": current.weekday(),
                     "weekday_name": WEEKDAY_NAMES[current.weekday()],
                     "load": day_load,
-                    "overloaded": day_load > limit,
+                    "high_load": day_load > limit,
                     "injections": by_day.get(iso, []),
                 }
             )
     else:
-        today = date.today()
-        week_start = today - timedelta(days=today.weekday())
+        today_date = date.today()
+        week_start = today_date - timedelta(days=today_date.weekday())
 
-    return {
+    payload: dict[str, Any] = {
         "week_start": week_start.isoformat(),
         "max_per_day": limit,
         "needs_rebuild": get_setting(conn, "needs_rebuild", "0") == "1",
+        "today": today,
         "metrics": metrics,
         "days": days,
         "injections": flat,
     }
+    if on_date is not None:
+        summary = get_today_payload(conn, on_date)
+        iso = summary["date"]
+        day_load = int(load.get(iso, 0))
+        payload["on_date"] = summary
+        payload["injections"] = summary["items"]
+        payload["days"] = [
+            {
+                "date": iso,
+                "weekday": on_date.weekday(),
+                "weekday_name": WEEKDAY_NAMES[on_date.weekday()],
+                "load": day_load,
+                "high_load": day_load > limit,
+                "injections": summary["items"],
+            }
+        ]
+    return payload

@@ -37,8 +37,8 @@ def plot_load(
 ) -> Path:
     """Построить столбчатую диаграмму нагрузки по датам.
 
-    Перегруженные дни (``load > max_per_day``) выделяются красным.
-    Показаны горизонтальные линии средней нагрузки и лимита в день.
+    Дни выше ориентира (``load > max_per_day``) выделяются оранжевым.
+    Показаны горизонтальные линии средней нагрузки и ориентира нагрузки.
     """
     scheduled_days = sorted(
         {effective_date(injection) for injection in schedule.injections}
@@ -55,7 +55,7 @@ def plot_load(
     if days:
         loads = [schedule.load.get(day, 0) for day in days]
         colors = [
-            "#dc2626" if load > max_per_day else "#3b82f6" for load in loads
+            "#d97706" if load > max_per_day else "#3b82f6" for load in loads
         ]
         ax.bar(
             days,
@@ -77,10 +77,10 @@ def plot_load(
         )
         ax.axhline(
             max_per_day,
-            color="#b91c1c",
+            color="#b45309",
             linestyle=":",
             linewidth=1.8,
-            label=f"Лимит в день: {max_per_day}",
+            label=f"Ориентир нагрузки: {max_per_day}",
             zorder=3,
         )
         interval = max(1, len(days) // 14)

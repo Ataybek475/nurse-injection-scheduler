@@ -26,9 +26,9 @@ def _tiny_payload() -> dict:
             {
                 "patient_id": "P001",
                 "patient_name": "Иванов И.И.",
-                "start": "2026-03-02",
-                "end": "2026-03-05",
+                "start_date": "2026-03-02",
                 "interval_days": 1,
+                "injection_count": 4,
                 "tolerance": 1,
             }
         ],
@@ -47,16 +47,36 @@ def test_parse_input_minimal_defaults() -> None:
             {
                 "patient_id": "P001",
                 "patient_name": "Иванов И.И.",
+                "start_date": "2026-03-02",
+                "interval_days": 2,
+                "injection_count": 3,
+            }
+        ]
+    }
+    prescriptions, settings = parse_input(payload)
+    assert len(prescriptions) == 1
+    assert prescriptions[0].injection_count == 3
+    assert prescriptions[0].calculated_end_date == date(2026, 3, 6)
+    assert prescriptions[0].tolerance == 0
+    assert settings == {"max_per_day": 8, "week_start": None}
+
+
+def test_parse_input_legacy_end_computes_count() -> None:
+    payload = {
+        "prescriptions": [
+            {
+                "patient_id": "P001",
+                "patient_name": "Иванов И.И.",
                 "start": "2026-03-02",
                 "end": "2026-03-05",
                 "interval_days": 2,
             }
         ]
     }
-    prescriptions, settings = parse_input(payload)
-    assert len(prescriptions) == 1
-    assert prescriptions[0].tolerance == 0
-    assert settings == {"max_per_day": 8, "week_start": None}
+    prescriptions, _ = parse_input(payload)
+    assert prescriptions[0].start_date == date(2026, 3, 2)
+    assert prescriptions[0].injection_count == 2
+    assert prescriptions[0].calculated_end_date == date(2026, 3, 4)
 
 
 def test_parse_input_with_settings() -> None:
@@ -126,13 +146,15 @@ def test_execute_algorithm_variants() -> None:
         execute_algorithm(injections, "unknown", 8, 1.0)
 
 
-def test_execute_algorithm_exact_returns_none() -> None:
+def test_execute_algorithm_exact_ignores_guideline_limit() -> None:
     injections = [
         Injection(f"P{index}", "Иванов", date(2026, 3, 2), tolerance=0)
         for index in range(5)
     ]
     schedule, _ = execute_algorithm(injections, "exact", 3, 1.0)
-    assert schedule is None
+    assert schedule is not None
+    assert schedule.max_load == 5
+    assert [item.scheduled_date for item in schedule.injections] == [date(2026, 3, 2)] * 5
 
 
 def test_run_prescriptions_saves_prefixed_artifacts(tmp_path) -> None:
@@ -169,17 +191,19 @@ def test_run_prescriptions_overrides_and_errors(tmp_path) -> None:
         run_prescriptions(prescriptions, settings, "greedy", tmp_path, time_limit_sec=-1)
 
     many = [
-        Prescription(f"P{index}", f"Пациент {index}", date(2026, 3, 2), date(2026, 3, 2), 1, 0)
+        Prescription(f"P{index}", f"Пациент {index}", date(2026, 3, 2), 1, 1, 0)
         for index in range(5)
     ]
-    with pytest.raises(ValueError, match="не нашёл"):
-        run_prescriptions(
-            many,
-            {"max_per_day": 3, "week_start": None},
-            "exact",
-            tmp_path,
-            time_limit_sec=0.5,
-        )
+    # max_per_day=3 — только ориентир: все 5 уколов всё равно ставятся.
+    result = run_prescriptions(
+        many,
+        {"max_per_day": 3, "week_start": None},
+        "exact",
+        tmp_path,
+        time_limit_sec=0.5,
+    )
+    assert result.schedule.max_load == 5
+    assert len(result.schedule.injections) == 5
 
 
 def test_main_run_greedy_and_exact(tmp_path, capsys) -> None:
@@ -189,6 +213,8 @@ def test_main_run_greedy_and_exact(tmp_path, capsys) -> None:
     printed = capsys.readouterr().out
     assert "Расписание уколов" in printed
     assert "Метрики:" in printed
+    assert "Ориентир высокой нагрузки" in printed
+    assert "Конфликты" not in printed
     assert "Сохранённые файлы:" in printed
     assert (greedy_out / "calendar.html").exists()
     assert (greedy_out / "schedule.ics").exists()
@@ -223,37 +249,33 @@ def test_main_run_errors_exit_with_code_2(tmp_path, capsys) -> None:
     assert exc_info.value.code == 2
     assert "Ошибка:" in capsys.readouterr().err
 
-    many = [
+    invalid_settings = _write_json(
+        tmp_path / "invalid_settings.json",
         {
-            "patient_id": f"P{index}",
-            "patient_name": "Пациент",
-            "start": "2026-03-02",
-            "end": "2026-03-02",
-            "interval_days": 1,
-            "tolerance": 0,
-        }
-        for index in range(5)
-    ]
-    impossible = _write_json(
-        tmp_path / "impossible.json",
-        {"prescriptions": many, "settings": {"max_per_day": 3, "week_start": "2026-03-02"}},
+            "prescriptions": [
+                {
+                    "patient_id": "P1",
+                    "patient_name": "Пациент",
+                    "start_date": "2026-03-02",
+                    "interval_days": 1,
+                    "injection_count": 1,
+                }
+            ],
+            "settings": {"max_per_day": 0},
+        },
     )
     with pytest.raises(SystemExit) as exc_info:
         main(
             [
                 "run",
                 "--input",
-                str(impossible),
-                "--algorithm",
-                "exact",
-                "--time-limit",
-                "0.5",
+                str(invalid_settings),
                 "--output",
                 str(tmp_path / "out2"),
             ]
         )
     assert exc_info.value.code == 2
-    assert "не нашёл" in capsys.readouterr().err
+    assert "max_per_day" in capsys.readouterr().err
 
 
 def test_main_demo(tmp_path, capsys) -> None:
@@ -269,6 +291,9 @@ def test_main_demo(tmp_path, capsys) -> None:
     saved = json.loads((out / "demo_data.json").read_text(encoding="utf-8"))
     assert saved == build_demo_data()
     assert len(saved["prescriptions"]) == 9
+    assert all("injection_count" in item for item in saved["prescriptions"])
+    assert all("end" not in item for item in saved["prescriptions"])
+    assert sum(item["injection_count"] for item in saved["prescriptions"]) == 82
 
 
 def test_main_benchmark_real_small(tmp_path, capsys) -> None:

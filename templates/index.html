@@ -31,7 +31,19 @@ main.wrap { padding-top: 1.2rem; padding-bottom: 3rem; display: flex; flex-direc
 .metric.done .value { color: var(--green); }
 .metric.pending .value { color: var(--amber); }
 .metric.cancelled .value { color: var(--muted); }
-.metric.alert .value { color: var(--red); }
+.today-card { border-color: #93c5fd; box-shadow: 0 4px 14px rgba(37,99,235,.10); }
+.today-head { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: baseline; justify-content: space-between; margin-bottom: .7rem; }
+.today-head h2 { margin: 0; font-size: 1.35rem; }
+.today-count { font-size: 1rem; font-weight: 700; color: var(--primary-dark); background: #eff6ff; border-radius: 999px; padding: .25rem .8rem; }
+.today-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: .7rem; }
+.today-item { border: 1px solid var(--border); border-left: 5px solid var(--amber); border-radius: 12px; padding: .7rem .8rem; background: #fffdf7; display: flex; flex-direction: column; gap: .4rem; }
+.today-item.status-done { border-left-color: var(--green); background: #f6fdf8; }
+.today-item.status-cancelled { border-left-color: #94a3b8; background: #f8fafc; opacity: .85; }
+.today-name { font-weight: 700; font-size: 1.02rem; }
+.today-pid { font-size: .82rem; color: var(--muted); }
+.today-meta { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; color: var(--muted); font-size: .82rem; }
+.today-actions { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .2rem; }
+.today-empty { margin: .2rem 0 0; padding: .75rem; border-radius: 10px; background: #f8fafc; text-align: center; }
 .controls-row { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
 .spacer { flex: 1 1 auto; }
 .limit-label { display: flex; align-items: center; gap: .4rem; font-size: .9rem; color: var(--muted); }
@@ -42,11 +54,15 @@ input[type="text"], input[type="number"], input[type="date"], input:not([type]) 
 .btn:hover:not(:disabled) { background: #f8fafc; border-color: #cbd5e1; }
 .btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
 .btn.primary:hover:not(:disabled) { background: var(--primary-dark); }
-.btn:disabled { cursor: not-allowed; opacity: .6; }
+.btn:disabled { cursor: not-allowed; opacity: .55; }
+.btn.small { padding: .32rem .6rem; font-size: .78rem; border-radius: 8px; }
+.btn.done-btn { background: var(--green-bg); border-color: #86efac; color: var(--green); }
+.btn.ghost { color: var(--muted); }
 .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: .7rem .8rem; align-items: end; }
 .form-grid label { display: flex; flex-direction: column; gap: .25rem; font-size: .82rem; color: var(--muted); font-weight: 600; }
 .form-actions { display: flex; align-items: end; }
 .form-actions .btn { width: 100%; }
+.form-preview { margin: .7rem 0 0; padding: .5rem .75rem; border-radius: 9px; background: #eff6ff; color: var(--primary-dark); font-size: .9rem; font-weight: 600; }
 .error { margin-top: .7rem; padding: .55rem .75rem; border-radius: 9px; background: var(--red-bg); color: var(--red); font-size: .9rem; }
 .status { margin-top: .7rem; font-size: .9rem; padding: .5rem .75rem; border-radius: 9px; display: none; }
 .status.show { display: block; }
@@ -61,6 +77,7 @@ table { width: 100%; border-collapse: collapse; font-size: .9rem; }
 th, td { text-align: left; padding: .5rem .55rem; border-bottom: 1px solid var(--border); vertical-align: middle; }
 th { color: var(--muted); font-size: .78rem; text-transform: uppercase; letter-spacing: .03em; white-space: nowrap; }
 tr.cancelled-row td { color: var(--muted); background: #f8fafc; }
+.calendar-note { margin: -.35rem 0 .7rem; font-size: .82rem; color: var(--muted); }
 .calendar-wrap { overflow-x: auto; padding-bottom: .2rem; }
 .calendar-inner { min-width: 1080px; }
 .weekday-row, .week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .5rem; }
@@ -69,11 +86,11 @@ tr.cancelled-row td { color: var(--muted); background: #f8fafc; }
 .week { margin-bottom: .5rem; }
 .day { border: 1px solid var(--border); border-radius: 10px; padding: .45rem; background: #fbfdff; min-height: 92px; display: flex; flex-direction: column; gap: .35rem; }
 .day.empty { background: #f8fafc; }
-.day.overloaded { border-color: #fca5a5; background: #fff5f5; }
+.day.high-load { border-color: #fcd34d; background: #fffbeb; }
 .day-head { display: flex; align-items: center; justify-content: space-between; gap: .3rem; }
 .day-date { font-weight: 700; font-size: .85rem; }
 .day-load { font-size: .72rem; color: var(--muted); background: var(--gray-bg); border-radius: 999px; padding: .08rem .42rem; white-space: nowrap; }
-.day-load.bad { background: var(--red-bg); color: var(--red); font-weight: 700; }
+.day-load.high { background: var(--amber-bg); color: var(--amber); font-weight: 700; }
 .inj-list { display: flex; flex-direction: column; gap: .35rem; }
 .inj { border: 1px solid var(--border); border-left: 4px solid var(--amber); border-radius: 8px; padding: .35rem .45rem; background: #fff; font-size: .8rem; }
 .inj.status-done { border-left-color: var(--green); background: #f6fdf8; }
@@ -107,13 +124,22 @@ tr.cancelled-row td { color: var(--muted); background: #f8fafc; }
 </header>
 <main class="wrap">
   <section class="metrics" aria-label="Метрики">
-    <div class="metric"><div class="label">Всего уколов</div><div class="value" id="m-total">—</div><div class="hint" id="m-total-hint">ожидает + выполнено</div></div>
-    <div class="metric done"><div class="label">Выполнено</div><div class="value" id="m-done">—</div><div class="hint">дата зафиксирована</div></div>
-    <div class="metric pending"><div class="label">Ожидает</div><div class="value" id="m-pending">—</div><div class="hint">можно пересчитать</div></div>
+    <div class="metric"><div class="label">Всего уколов</div><div class="value" id="m-total">—</div><div class="hint">ожидает + выполнено</div></div>
+    <div class="metric done"><div class="label">Выполнено</div><div class="value" id="m-done">—</div><div class="hint">сегодня: <span id="m-done-today">—</span></div></div>
+    <div class="metric pending"><div class="label">Ожидает</div><div class="value" id="m-pending">—</div><div class="hint">сегодня: <span id="m-pending-today">—</span></div></div>
     <div class="metric cancelled"><div class="label">Отменено</div><div class="value" id="m-cancelled">—</div><div class="hint">уколы и назначения</div></div>
-    <div class="metric"><div class="label">Макс. нагрузка</div><div class="value" id="m-max">—</div><div class="hint" id="m-limit-hint">лимит в день: —</div></div>
-    <div class="metric"><div class="label">Средняя нагрузка</div><div class="value" id="m-avg">—</div><div class="hint">уколов в день с работой</div></div>
-    <div class="metric" id="m-overloaded-card"><div class="label">Перегруженные дни</div><div class="value" id="m-overloaded">—</div><div class="hint">дней сверх лимита</div></div>
+    <div class="metric"><div class="label">Макс. нагрузка в день</div><div class="value" id="m-max">—</div><div class="hint">ориентир: <span id="m-limit-hint">—</span></div></div>
+    <div class="metric"><div class="label">Средняя нагрузка в день</div><div class="value" id="m-avg">—</div><div class="hint">уколов в день с работой</div></div>
+    <div class="metric"><div class="label">Разброс (std)</div><div class="value" id="m-std">—</div><div class="hint">max − avg: <span id="m-imbalance">—</span></div></div>
+  </section>
+
+  <section class="card today-card" id="today-card">
+    <div class="today-head">
+      <h2>На сегодня — <span id="today-date">—</span></h2>
+      <span class="today-count" id="today-counter">Сегодня: 0 уколов (выполнено 0, ожидает 0)</span>
+    </div>
+    <div id="today-list" class="today-list"></div>
+    <p id="today-empty" class="today-empty muted hidden">На сегодня уколов не назначено</p>
   </section>
 
   <section class="card">
@@ -122,10 +148,10 @@ tr.cancelled-row td { color: var(--muted); background: #f8fafc; }
       <button id="btn-rebuild-greedy" class="btn primary" type="button">Пересчитать расписание (greedy)</button>
       <button id="btn-rebuild-exact" class="btn" type="button">Точный пересчёт (exact)</button>
       <span class="spacer"></span>
-      <label class="limit-label">Лимит уколов в день
+      <label class="limit-label">Ориентир нагрузки в день
         <input id="limit-input" type="number" min="1" step="1" value="8">
       </label>
-      <button id="btn-save-limit" class="btn" type="button">Сохранить лимит</button>
+      <button id="btn-save-limit" class="btn" type="button">Сохранить ориентир</button>
     </div>
     <div id="status" class="status" role="status"></div>
     <div id="needs-rebuild" class="banner hidden">Есть изменения. Нажмите «Пересчитать расписание», чтобы распределить уколы заново.</div>
@@ -136,12 +162,13 @@ tr.cancelled-row td { color: var(--muted); background: #f8fafc; }
     <form id="add-form" class="form-grid" autocomplete="off">
       <label>ФИО пациента<input name="patient_name" required placeholder="Иванов И.И."></label>
       <label>ID пациента<input name="patient_id" required placeholder="P010"></label>
-      <label>Дата начала<input name="start" type="date" required></label>
-      <label>Дата окончания<input name="end" type="date" required></label>
+      <label>Дата начала<input name="start_date" type="date" required></label>
       <label>Интервал, дней<input name="interval_days" type="number" min="1" step="1" value="1" required></label>
-      <label>Допуск, ± дней<input name="tolerance" type="number" min="0" step="1" value="1" required></label>
+      <label>Сколько всего уколов<input name="injection_count" type="number" min="1" step="1" value="1" required></label>
+      <label>Допуск, ± дней<input name="tolerance" type="number" min="0" step="1" value="0" required></label>
       <div class="form-actions"><button type="submit" class="btn primary">Добавить</button></div>
     </form>
+    <p id="end-preview" class="form-preview">Дата окончания (ориентировочно): —</p>
     <div id="form-error" class="error hidden"></div>
   </section>
 
@@ -149,7 +176,7 @@ tr.cancelled-row td { color: var(--muted); background: #f8fafc; }
     <h2>Назначения</h2>
     <div class="table-wrap">
       <table id="presc-table">
-        <thead><tr><th>ID</th><th>Пациент</th><th>ID пациента</th><th>Курс</th><th>Интервал</th><th>Допуск</th><th>Статус</th><th></th></tr></thead>
+        <thead><tr><th>ID</th><th>ФИО</th><th>ID пациента</th><th>Начало</th><th>Интервал</th><th>Уколов</th><th>Окончание (расчёт)</th><th>Допуск</th><th>Статус</th><th></th></tr></thead>
         <tbody></tbody>
       </table>
     </div>
@@ -158,6 +185,7 @@ tr.cancelled-row td { color: var(--muted); background: #f8fafc; }
 
   <section class="card">
     <h2>Календарь по дням недели</h2>
+    <p class="calendar-note">Ориентир нагрузки: <span id="calendar-limit-hint">—</span> уколов в день. Дни выше ориентира подсвечены жёлтым — это подсказка, а не запрет.</p>
     <div class="calendar-wrap">
       <div class="calendar-inner">
         <div class="weekday-row">
@@ -166,14 +194,14 @@ tr.cancelled-row td { color: var(--muted); background: #f8fafc; }
         <div id="calendar"></div>
       </div>
     </div>
-    <p id="calendar-empty" class="muted hidden">Уколов пока нет. Добавьте назначение и нажмите «Пересчитать расписание».</p>
+    <p id="calendar-empty" class="muted hidden">Уколов пока нет. Добавьте назначение — расписание пересчитается автоматически.</p>
   </section>
 </main>
 <script>
 (function () {
   "use strict";
   const $ = (sel) => document.querySelector(sel);
-  const STATUS_LABELS = { pending: "Ожидает", done: "Выполнен", cancelled: "Отменён" };
+  const STATUS_LABELS = { pending: "Ожидает", done: "Выполнено", cancelled: "Отменён" };
   const statusBox = $("#status");
   let busy = false;
 
@@ -225,7 +253,7 @@ tr.cancelled-row td { color: var(--muted); background: #f8fafc; }
     };
   }
 
-  const state = { schedule: null, prescriptions: [] };
+  const state = { schedule: null, prescriptions: [], today: null };
 
   function renderMetrics(schedule) {
     const m = (schedule && schedule.metrics) || {};
@@ -234,14 +262,59 @@ tr.cancelled-row td { color: var(--muted); background: #f8fafc; }
     $("#m-done").textContent = m.done != null ? m.done : "—";
     $("#m-pending").textContent = m.pending != null ? m.pending : "—";
     $("#m-cancelled").textContent = m.cancelled != null ? m.cancelled : "—";
+    $("#m-done-today").textContent = m.today_done != null ? m.today_done : "—";
+    $("#m-pending-today").textContent = m.today_pending != null ? m.today_pending : "—";
     $("#m-max").textContent = m.max_load != null ? m.max_load : "—";
     $("#m-avg").textContent = m.avg_load != null ? Number(m.avg_load).toFixed(2) : "—";
-    $("#m-overloaded").textContent = m.overloaded_days != null ? m.overloaded_days : "—";
-    $("#m-limit-hint").textContent = "лимит в день: " + limit;
-    $("#m-overloaded-card").classList.toggle("alert", (m.overloaded_days || 0) > 0);
+    $("#m-std").textContent = m.std_load != null ? Number(m.std_load).toFixed(2) : "—";
+    $("#m-imbalance").textContent = m.imbalance != null ? Number(m.imbalance).toFixed(2) : "—";
+    $("#m-limit-hint").textContent = limit;
+    $("#calendar-limit-hint").textContent = limit;
     const limitInput = $("#limit-input");
     if (document.activeElement !== limitInput) limitInput.value = limit;
     $("#needs-rebuild").classList.toggle("hidden", !schedule.needs_rebuild);
+  }
+
+  function renderToday(today) {
+    const data = today || { date: "", total: 0, done: 0, pending: 0, items: [] };
+    const dateText = fullDate(data.date) + (data.weekday_name ? ", " + data.weekday_name : "");
+    $("#today-date").textContent = dateText;
+    $("#today-counter").textContent = "Сегодня: " + data.total + " уколов (выполнено " +
+      data.done + ", ожидает " + data.pending + ")";
+    const list = $("#today-list");
+    const items = data.items || [];
+    if (!items.length) {
+      list.innerHTML = "";
+      $("#today-empty").classList.remove("hidden");
+      return;
+    }
+    $("#today-empty").classList.add("hidden");
+    list.innerHTML = items.map((inj) => {
+      const status = inj.status;
+      const label = STATUS_LABELS[status] || status;
+      let actions = "";
+      if (inj.prescription_status === "cancelled") {
+        actions = '<div class="presc-cancelled-note">Назначение отменено</div>';
+      } else {
+        const doneDisabled = status === "done" ? " disabled" : "";
+        const pendingDisabled = status === "pending" ? " disabled" : "";
+        actions = '<button class="btn small done-btn" data-action="status" data-id="' + inj.id +
+          '" data-status="done"' + doneDisabled + '>Отметить выполненным</button>' +
+          '<button class="btn small ghost" data-action="status" data-id="' + inj.id +
+          '" data-status="pending"' + pendingDisabled + '>Вернуть в ожидание</button>';
+      }
+      const interval = inj.interval_days != null
+        ? '<span>Интервал: ' + escapeHtml(inj.interval_days) + ' дн.</span>' : "";
+      const completed = status === "done" && inj.completed_at
+        ? '<span>Выполнено: ' + escapeHtml(formatDateTime(inj.completed_at)) + "</span>" : "";
+      return '<div class="today-item status-' + escapeHtml(status) + '" data-inj-id="' + inj.id + '">' +
+        '<div><span class="today-name">' + escapeHtml(inj.patient_name) + '</span> ' +
+        '<span class="today-pid">' + escapeHtml(inj.patient_id) + '</span></div>' +
+        '<div class="today-meta">' + interval +
+        '<span class="badge ' + escapeHtml(status) + '">' + escapeHtml(label) + '</span>' +
+        completed + '</div>' +
+        '<div class="today-actions">' + actions + '</div></div>';
+    }).join("");
   }
 
   function renderInjection(inj) {
@@ -262,7 +335,7 @@ tr.cancelled-row td { color: var(--muted); background: #f8fafc; }
       actions = '<button class="mini ghost" data-action="status" data-id="' + inj.id + '" data-status="pending">Вернуть в ожидание</button>';
     }
     const completed = status === "done" && inj.completed_at
-      ? '<div class="completed">Выполнен: ' + escapeHtml(formatDateTime(inj.completed_at)) + "</div>" : "";
+      ? '<div class="completed">Выполнено: ' + escapeHtml(formatDateTime(inj.completed_at)) + "</div>" : "";
     return '<div class="inj status-' + escapeHtml(status) + '" data-inj-id="' + inj.id + '">' +
       '<div class="inj-line"><span class="inj-date" title="' + escapeHtml(fullDate(day)) + '">' + escapeHtml(shortDate(day)) + '</span>' +
       '<span class="inj-name">' + escapeHtml(inj.patient_name) + "</span></div>" +
@@ -285,12 +358,12 @@ tr.cancelled-row td { color: var(--muted); background: #f8fafc; }
       const week = days.slice(i, i + 7);
       html += '<div class="week">';
       for (const day of week) {
-        const overloaded = day.overloaded ? " overloaded" : "";
+        const high = day.high_load ? " high-load" : "";
         const empty = day.injections.length ? "" : " empty";
-        html += '<div class="day' + overloaded + empty + '">' +
+        html += '<div class="day' + high + empty + '">' +
           '<div class="day-head"><span class="day-date">' + escapeHtml(shortDate(day.date)) + '</span>' +
-          '<span class="day-load' + (day.overloaded ? " bad" : "") + '" title="' + escapeHtml(day.weekday_name) + '">' +
-          day.load + " / " + schedule.max_per_day + "</span></div>" +
+          '<span class="day-load' + (day.high_load ? " high" : "") + '" title="' + escapeHtml(day.weekday_name) + '; ориентир: ' + schedule.max_per_day + '">' +
+          day.load + (day.high_load ? " ↑" : "") + "</span></div>" +
           '<div class="inj-list">';
         for (const inj of day.injections) html += renderInjection(inj);
         html += "</div></div>";
@@ -310,18 +383,27 @@ tr.cancelled-row td { color: var(--muted); background: #f8fafc; }
       const action = active
         ? '<button class="mini ghost" data-action="cancel-presc" data-id="' + p.id + '">Отменить</button>'
         : "";
+      const start = p.start_date || p.start;
+      const end = p.end_date || p.end;
       return '<tr class="' + (active ? "" : "cancelled-row") + '"><td>' + p.id + "</td><td>" + escapeHtml(p.patient_name) +
-        "</td><td>" + escapeHtml(p.patient_id) + "</td><td>" + fullDate(p.start) + " — " + fullDate(p.end) +
-        "</td><td>" + p.interval_days + " дн.</td><td>±" + p.tolerance + " дн.</td><td>" + badge + "</td><td>" + action + "</td></tr>";
+        "</td><td>" + escapeHtml(p.patient_id) + "</td><td>" + fullDate(start) +
+        "</td><td>" + p.interval_days + " дн.</td><td>" + p.injection_count +
+        "</td><td>" + fullDate(end) + "</td><td>±" + p.tolerance + " дн.</td><td>" + badge + "</td><td>" + action + "</td></tr>";
     }).join("");
   }
 
   async function refresh() {
     try {
-      const results = await Promise.all([api("/api/schedule"), api("/api/prescriptions")]);
+      const results = await Promise.all([
+        api("/api/schedule"),
+        api("/api/prescriptions"),
+        api("/api/today")
+      ]);
       state.schedule = results[0];
       state.prescriptions = results[1];
+      state.today = results[2];
       renderMetrics(state.schedule);
+      renderToday(state.today);
       renderCalendar(state.schedule);
       renderPrescriptions();
     } catch (err) {
@@ -351,7 +433,8 @@ tr.cancelled-row td { color: var(--muted); background: #f8fafc; }
       const data = await api("/api/schedule/rebuild?algorithm=" + encodeURIComponent(algorithm), { method: "POST" });
       const m = data.metrics || {};
       setStatus("Расписание пересчитано (" + algorithm + "): макс. нагрузка " + m.max_load +
-        ", перегруженных дней: " + (m.overloaded_days || 0) + ".", "ok");
+        ", средняя " + Number(m.avg_load || 0).toFixed(2) +
+        ", разброс " + Number(m.std_load || 0).toFixed(2) + ".", "ok");
     }, algorithm === "exact" ? "Точный пересчёт… Это может занять несколько секунд." : "Пересчитываем расписание…");
   }
 
@@ -378,7 +461,33 @@ tr.cancelled-row td { color: var(--muted); background: #f8fafc; }
     }
   });
 
-  $("#add-form").addEventListener("submit", async (event) => {
+  function updateEndPreview() {
+    const form = $("#add-form");
+    const preview = $("#end-preview");
+    const start = String(form.elements.start_date.value || "");
+    const interval = Number(form.elements.interval_days.value);
+    const count = Number(form.elements.injection_count.value);
+    const parts = start.split("-");
+    if (parts.length !== 3 || !Number.isInteger(interval) || interval < 1 ||
+        !Number.isInteger(count) || count < 1) {
+      preview.textContent = "Дата окончания (ориентировочно): —";
+      return;
+    }
+    const startDate = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+    if (Number.isNaN(startDate.getTime())) {
+      preview.textContent = "Дата окончания (ориентировочно): —";
+      return;
+    }
+    startDate.setDate(startDate.getDate() + (count - 1) * interval);
+    const iso = startDate.getFullYear() + "-" +
+      String(startDate.getMonth() + 1).padStart(2, "0") + "-" +
+      String(startDate.getDate()).padStart(2, "0");
+    preview.textContent = "Дата окончания (ориентировочно): " + fullDate(iso);
+  }
+
+  const addForm = $("#add-form");
+  addForm.addEventListener("input", updateEndPreview);
+  addForm.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (busy) return;
     const form = event.currentTarget;
@@ -386,9 +495,9 @@ tr.cancelled-row td { color: var(--muted); background: #f8fafc; }
     const payload = {
       patient_name: String(data.get("patient_name") || "").trim(),
       patient_id: String(data.get("patient_id") || "").trim(),
-      start: String(data.get("start") || ""),
-      end: String(data.get("end") || ""),
+      start_date: String(data.get("start_date") || ""),
       interval_days: Number(data.get("interval_days")),
+      injection_count: Number(data.get("injection_count")),
       tolerance: Number(data.get("tolerance"))
     };
     const errorBox = $("#form-error");
@@ -400,8 +509,10 @@ tr.cancelled-row td { color: var(--muted); background: #f8fafc; }
       const created = await api("/api/prescriptions", jsonOptions("POST", payload));
       form.reset();
       form.elements.interval_days.value = 1;
-      form.elements.tolerance.value = 1;
-      setStatus("Пациент «" + created.patient_name + "» добавлен. Нажмите «Пересчитать расписание», чтобы распределить уколы.", "ok");
+      form.elements.injection_count.value = 1;
+      form.elements.tolerance.value = 0;
+      updateEndPreview();
+      setStatus("Пациент «" + created.patient_name + "» добавлен. Расписание пересчитано (greedy).", "ok");
     } catch (err) {
       errorBox.textContent = err.message;
       errorBox.classList.remove("hidden");
@@ -419,15 +530,16 @@ tr.cancelled-row td { color: var(--muted); background: #f8fafc; }
     if (busy) return;
     const value = Number($("#limit-input").value);
     if (!Number.isInteger(value) || value < 1) {
-      setStatus("Лимит должен быть целым числом ≥ 1.", "error");
+      setStatus("Ориентир нагрузки должен быть целым числом ≥ 1.", "error");
       return;
     }
     await runAction(async () => {
       await api("/api/settings", jsonOptions("POST", { max_per_day: value }));
-      setStatus("Лимит " + value + " уколов в день сохранён. Нажмите «Пересчитать расписание».", "ok");
-    }, "Сохраняем лимит…");
+      setStatus("Ориентир " + value + " уколов в день сохранён (только для подсветки, не ограничение).", "ok");
+    }, "Сохраняем ориентир…");
   });
 
+  updateEndPreview();
   refresh();
 })();
 </script>

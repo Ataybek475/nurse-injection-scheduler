@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 import subprocess
 from collections.abc import Iterator
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -43,9 +44,9 @@ def _prescription(**overrides: object) -> dict[str, object]:
     payload: dict[str, object] = {
         "patient_id": "P100",
         "patient_name": "Тестов Т.Т.",
-        "start": "2026-03-03",
-        "end": "2026-03-07",
+        "start_date": "2026-03-03",
         "interval_days": 1,
+        "injection_count": 5,
         "tolerance": 1,
     }
     payload.update(overrides)
@@ -65,10 +66,21 @@ def test_calendar(client: TestClient) -> None:
     assert "Расписание уколов" in response.text
     # Интерактивные блоки: форма добавления, кнопки пересчёта, календарь.
     assert 'id="add-form"' in response.text
+    assert 'name="start_date"' in response.text
+    assert 'name="injection_count"' in response.text
+    assert 'name="tolerance"' in response.text
+    assert "На сегодня —" in response.text
+    assert 'id="today-card"' in response.text
+    assert 'id="today-list"' in response.text
+    assert "На сегодня уколов не назначено" in response.text
+    assert "Дата окончания (ориентировочно):" in response.text
     assert "Пересчитать расписание (greedy)" in response.text
     assert "Точный пересчёт (exact)" in response.text
     assert 'id="calendar"' in response.text
     assert "/api/schedule" in response.text
+    assert "/api/today" in response.text
+    assert "Перегруженные дни" not in response.text
+    assert "Конфликты" not in response.text
 
 
 def test_metrics(client: TestClient) -> None:
@@ -81,12 +93,12 @@ def test_metrics(client: TestClient) -> None:
         "avg_load",
         "std_load",
         "imbalance",
-        "conflicts",
     ):
         assert key in payload
+    assert "conflicts" not in payload
+    assert "overloaded_days" not in payload
     assert payload["total_injections"] == 82
     assert payload["max_load"] == 6
-    assert payload["conflicts"] == 0
     assert isinstance(payload["avg_load"], float)
     assert isinstance(payload["std_load"], float)
     assert isinstance(payload["imbalance"], float)
@@ -264,9 +276,12 @@ def test_api_prescriptions_seeded_from_demo(
     assert len(items) == 9
     assert items[0]["patient_id"] == "P001"
     assert items[0]["patient_name"] == "Иванов И.И."
+    assert items[0]["start_date"] == "2026-03-03"
     assert items[0]["start"] == "2026-03-03"
+    assert items[0]["end_date"] == "2026-03-15"
     assert items[0]["end"] == "2026-03-15"
     assert items[0]["interval_days"] == 2
+    assert items[0]["injection_count"] == 7
     assert items[0]["tolerance"] == 1
     assert items[0]["status"] == "active"
     assert (tmp_path / "data" / "app.db").exists()
@@ -280,7 +295,12 @@ def test_api_prescriptions_seeded_from_demo(
     assert schedule["metrics"]["pending"] == 82
     assert schedule["metrics"]["done"] == 0
     assert schedule["metrics"]["max_load"] == 6
-    assert schedule["metrics"]["overloaded_days"] == 0
+    assert "overloaded_days" not in schedule["metrics"]
+    assert "conflicts" not in schedule["metrics"]
+    assert "today_total" in schedule["metrics"]
+    assert "today_done" in schedule["metrics"]
+    assert "today_pending" in schedule["metrics"]
+    assert "today" in schedule
 
     # Повторное открытие базы не дублирует демо-данные.
     assert len(db_client.get("/api/prescriptions").json()) == 9
@@ -309,13 +329,20 @@ def test_api_schedule_structure(db_client: TestClient) -> None:
         "status",
         "completed_at",
         "prescription_status",
+        "interval_days",
+        "injection_count",
+        "tolerance",
     ):
         assert key in injection
     assert injection["status"] == "pending"
     assert injection["scheduled_date"] == day["date"]
+    assert injection["conflict"] is False
+    assert "high_load" in day
 
 
-def test_api_create_prescription(db_client: TestClient) -> None:
+def test_api_create_prescription_auto_rebuilds_greedy(
+    db_client: TestClient,
+) -> None:
     before = db_client.get("/api/schedule").json()["metrics"]["total_injections"]
     response = db_client.post("/api/prescriptions", json=_prescription())
     assert response.status_code == 201
@@ -324,29 +351,102 @@ def test_api_create_prescription(db_client: TestClient) -> None:
     assert created["patient_id"] == "P100"
     assert created["patient_name"] == "Тестов Т.Т."
     assert created["status"] == "active"
+    assert created["start_date"] == "2026-03-03"
+    assert created["interval_days"] == 1
+    assert created["injection_count"] == 5
+    assert created["end_date"] == "2026-03-07"
+    assert created["tolerance"] == 1
 
     assert len(db_client.get("/api/prescriptions").json()) == 10
     schedule = db_client.get("/api/schedule").json()
-    assert schedule["needs_rebuild"] is True
+    # Расписание пересчитано автоматически, ручной пересчёт не нужен.
+    assert schedule["needs_rebuild"] is False
     assert schedule["metrics"]["total_injections"] == before + 5
     new_injections = [i for i in schedule["injections"] if i["patient_id"] == "P100"]
     assert len(new_injections) == 5
     assert all(i["status"] == "pending" for i in new_injections)
+    # При интервале 1 день допуск фактически равен 0.
     assert all(i["scheduled_date"] == i["ideal_date"] for i in new_injections)
+
+
+def test_api_create_five_injections_interval_two_end_plus_eight_days(
+    db_client: TestClient,
+) -> None:
+    payload = {
+        "patient_id": "P150",
+        "patient_name": "Курсов К.К.",
+        "start_date": "2026-03-03",
+        "interval_days": 2,
+        "injection_count": 5,
+        "tolerance": 1,
+    }
+    response = db_client.post("/api/prescriptions", json=payload)
+    assert response.status_code == 201
+    created = response.json()
+    assert created["injection_count"] == 5
+    assert created["end_date"] == "2026-03-11"
+    assert (
+        date.fromisoformat(created["end_date"])
+        - date.fromisoformat(created["start_date"])
+    ).days == 8
+
+    schedule = db_client.get("/api/schedule").json()
+    injections = [i for i in schedule["injections"] if i["patient_id"] == "P150"]
+    assert len(injections) == 5
+    assert [i["ideal_date"] for i in injections] == [
+        "2026-03-03",
+        "2026-03-05",
+        "2026-03-07",
+        "2026-03-09",
+        "2026-03-11",
+    ]
+    for item in injections:
+        scheduled = date.fromisoformat(item["scheduled_date"])
+        ideal = date.fromisoformat(item["ideal_date"])
+        assert abs((scheduled - ideal).days) <= 1
+    # Один пациент не получает два укола в один день.
+    assert len({i["scheduled_date"] for i in injections}) == 5
+    assert schedule["needs_rebuild"] is False
+
+
+def test_api_create_prescription_legacy_end_payload(
+    db_client: TestClient,
+) -> None:
+    payload = {
+        "patient_id": "L100",
+        "patient_name": "Старый С.С.",
+        "start": "2026-03-03",
+        "end": "2026-03-11",
+        "interval_days": 2,
+        "tolerance": 1,
+    }
+    response = db_client.post("/api/prescriptions", json=payload)
+    assert response.status_code == 201
+    created = response.json()
+    assert created["injection_count"] == 5
+    assert created["start_date"] == "2026-03-03"
+    assert created["end_date"] == "2026-03-11"
+    schedule = db_client.get("/api/schedule").json()
+    assert len([i for i in schedule["injections"] if i["patient_id"] == "L100"]) == 5
 
 
 @pytest.mark.parametrize(
     "changes",
     [
-        {"start": "2026-13-40"},
-        {"end": "не дата"},
-        {"start": "2026-03-10", "end": "2026-03-01"},
+        {"start_date": "2026-13-40"},
+        {"start_date": "не дата"},
+        {"start_date": ""},
+        {"injection_count": 0},
+        {"injection_count": -1},
+        {"injection_count": "5"},
+        {"injection_count": True},
         {"interval_days": 0},
         {"interval_days": -2},
         {"interval_days": "2"},
         {"interval_days": True},
         {"tolerance": -1},
         {"tolerance": "1"},
+        {"tolerance": 1.5},
         {"patient_id": ""},
         {"patient_name": "   "},
     ],
@@ -362,10 +462,16 @@ def test_api_create_prescription_validation(
 
 def test_api_create_prescription_bad_body(db_client: TestClient) -> None:
     missing = _prescription()
-    del missing["start"]
+    del missing["start_date"]
     response = db_client.post("/api/prescriptions", json=missing)
     assert response.status_code == 400
-    assert "start" in response.json()["detail"]
+    assert "start_date" in response.json()["detail"]
+
+    missing_count = _prescription()
+    del missing_count["injection_count"]
+    response = db_client.post("/api/prescriptions", json=missing_count)
+    assert response.status_code == 400
+    assert "injection_count" in response.json()["detail"]
 
     response = db_client.post("/api/prescriptions", json=["не объект"])
     assert response.status_code == 400
@@ -472,7 +578,109 @@ def test_api_patch_injection_of_cancelled_prescription(
     assert "отменённого" in response.json()["detail"]
 
 
-def test_api_settings_limit(db_client: TestClient) -> None:
+def test_api_today_and_patch_status_updates_counter(
+    db_client: TestClient,
+) -> None:
+    today = date.today()
+    payload = {
+        "patient_id": "T100",
+        "patient_name": "Сегодняшний С.С.",
+        "start_date": today.isoformat(),
+        "interval_days": 2,
+        "injection_count": 5,
+        "tolerance": 1,
+    }
+    created = db_client.post("/api/prescriptions", json=payload)
+    assert created.status_code == 201
+    assert created.json()["end_date"] == (today + timedelta(days=8)).isoformat()
+
+    response = db_client.get("/api/today")
+    assert response.status_code == 200
+    today_data = response.json()
+    assert set(today_data) >= {"date", "total", "done", "pending", "items"}
+    assert today_data["date"] == today.isoformat()
+    assert today_data["total"] == len(today_data["items"])
+    assert today_data["total"] == today_data["done"] + today_data["pending"]
+    assert today_data["items"], "новый укол должен быть виден на сегодня"
+    target = next(i for i in today_data["items"] if i["patient_id"] == "T100")
+    assert target["patient_name"] == "Сегодняшний С.С."
+    assert target["status"] == "pending"
+    assert target["scheduled_date"] == today.isoformat()
+    assert target["interval_days"] == 2
+
+    url = f"/api/injections/{target['id']}/status"
+    done = db_client.patch(url, json={"status": "done"})
+    assert done.status_code == 200
+    after_done = db_client.get("/api/today").json()
+    assert after_done["total"] == today_data["total"]
+    assert after_done["done"] == today_data["done"] + 1
+    assert after_done["pending"] == today_data["pending"] - 1
+    done_item = next(i for i in after_done["items"] if i["id"] == target["id"])
+    assert done_item["status"] == "done"
+
+    schedule = db_client.get("/api/schedule").json()
+    assert schedule["metrics"]["today_done"] == after_done["done"]
+    assert schedule["metrics"]["today_pending"] == after_done["pending"]
+    assert schedule["metrics"]["today_total"] == after_done["total"]
+
+    pending = db_client.patch(url, json={"status": "pending"})
+    assert pending.status_code == 200
+    after_pending = db_client.get("/api/today").json()
+    assert after_pending["done"] == today_data["done"]
+    assert after_pending["pending"] == today_data["pending"]
+
+
+def test_api_today_empty_after_all_prescriptions_cancelled(
+    db_client: TestClient,
+) -> None:
+    for item in db_client.get("/api/prescriptions").json():
+        assert db_client.delete(f"/api/prescriptions/{item['id']}").status_code == 200
+    today_data = db_client.get("/api/today").json()
+    assert today_data["total"] == 0
+    assert today_data["done"] == 0
+    assert today_data["pending"] == 0
+    assert today_data["items"] == []
+
+
+def test_api_schedule_on_date_filter(db_client: TestClient) -> None:
+    today = date.today()
+    created = db_client.post(
+        "/api/prescriptions",
+        json={
+            "patient_id": "T200",
+            "patient_name": "Датов Д.Д.",
+            "start_date": today.isoformat(),
+            "interval_days": 2,
+            "injection_count": 2,
+            "tolerance": 0,
+        },
+    )
+    assert created.status_code == 201
+
+    response = db_client.get("/api/schedule", params={"on_date": today.isoformat()})
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["on_date"]["date"] == today.isoformat()
+    assert payload["on_date"]["total"] == payload["today"]["total"]
+    assert len(payload["days"]) == 1
+    assert payload["days"][0]["date"] == today.isoformat()
+    assert payload["injections"] == payload["on_date"]["items"]
+    assert all(i["scheduled_date"] == today.isoformat() for i in payload["injections"])
+    assert any(i["patient_id"] == "T200" for i in payload["injections"])
+
+    # Можно запросить и конкретную дату демо-расписания.
+    demo_day = db_client.get(
+        "/api/schedule", params={"on_date": "2026-03-03"}
+    ).json()
+    assert demo_day["days"][0]["date"] == "2026-03-03"
+    assert all(i["scheduled_date"] == "2026-03-03" for i in demo_day["injections"])
+
+    bad = db_client.get("/api/schedule", params={"on_date": "03.03.2026"})
+    assert bad.status_code == 400
+    assert "on_date" in bad.json()["detail"]
+
+
+def test_api_settings_guideline(db_client: TestClient) -> None:
     settings = db_client.get("/api/settings").json()
     assert settings["max_per_day"] == 8
     assert settings["needs_rebuild"] is False
@@ -480,7 +688,8 @@ def test_api_settings_limit(db_client: TestClient) -> None:
     response = db_client.post("/api/settings", json={"max_per_day": 3})
     assert response.status_code == 200
     assert response.json()["max_per_day"] == 3
-    assert response.json()["needs_rebuild"] is True
+    # Ориентир не требует пересчёта: расписание не меняется.
+    assert response.json()["needs_rebuild"] is False
     assert db_client.get("/api/settings").json()["max_per_day"] == 3
 
     assert db_client.post("/api/settings", json={"max_per_day": 0}).status_code == 400
@@ -502,8 +711,10 @@ def test_api_settings_limit(db_client: TestClient) -> None:
     payload = rebuilt.json()
     assert payload["max_per_day"] == 3
     assert payload["metrics"]["total_injections"] == 82
+    # Лимит 3 — только ориентир: уколы не блокируются, максимум может быть больше.
     assert payload["metrics"]["max_load"] > 3
-    assert payload["metrics"]["overloaded_days"] > 0
+    assert any(d["high_load"] for d in payload["days"])
+    assert all(i["conflict"] is False for i in payload["injections"])
 
 
 def test_rebuild_greedy_keeps_done_fixed(db_client: TestClient) -> None:
@@ -512,9 +723,9 @@ def test_rebuild_greedy_keeps_done_fixed(db_client: TestClient) -> None:
         json=_prescription(
             patient_id="P200",
             patient_name="Новый Н.Н.",
-            start="2026-03-03",
-            end="2026-03-09",
+            start_date="2026-03-03",
             interval_days=1,
+            injection_count=7,
             tolerance=1,
         ),
     ).json()
@@ -580,9 +791,9 @@ def test_rebuild_exact_keeps_done_fixed(db_client: TestClient) -> None:
             json=_prescription(
                 patient_id=patient_id,
                 patient_name=name,
-                start="2026-04-01",
-                end="2026-04-05",
+                start_date="2026-04-01",
                 interval_days=1,
+                injection_count=5,
                 tolerance=1,
             ),
         )
@@ -614,7 +825,7 @@ def test_rebuild_exact_keeps_done_fixed(db_client: TestClient) -> None:
     assert fixed["scheduled_date"] == fixed_date
 
 
-def test_rebuild_exact_falls_back_to_greedy(db_client: TestClient) -> None:
+def test_rebuild_exact_ignores_low_guideline(db_client: TestClient) -> None:
     response = db_client.post(
         "/api/schedule/rebuild",
         params={"algorithm": "exact", "max_per_day": 1, "time_limit": 0.1},
@@ -625,7 +836,10 @@ def test_rebuild_exact_falls_back_to_greedy(db_client: TestClient) -> None:
     assert payload["max_per_day"] == 1
     assert payload["metrics"]["total_injections"] == 82
     assert payload["metrics"]["max_load"] > 1
-    assert payload["metrics"]["overloaded_days"] > 0
+    assert len(payload["injections"]) == 82
+    assert any(d["high_load"] for d in payload["days"])
+    assert "overloaded_days" not in payload["metrics"]
+    assert "conflicts" not in payload["metrics"]
 
 
 @pytest.mark.parametrize(
@@ -668,9 +882,9 @@ def test_rebuild_body_params_and_cancelled_injection(
         json=_prescription(
             patient_id="P300",
             patient_name="Отмена О.О.",
-            start="2026-03-10",
-            end="2026-03-12",
+            start_date="2026-03-10",
             interval_days=1,
+            injection_count=3,
             tolerance=1,
         ),
     ).json()
@@ -710,3 +924,45 @@ def test_rebuild_body_params_and_cancelled_injection(
     assert override.status_code == 200
     assert override.json()["algorithm"] == "greedy"
     assert override.json()["max_per_day"] == 8
+
+
+def test_open_db_migrates_old_schema_and_seeds_demo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db_path = tmp_path / "data" / "app.db"
+    db_path.parent.mkdir(parents=True)
+    conn = sqlite3.connect(db_path)
+    conn.executescript(
+        """
+        CREATE TABLE prescriptions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            patient_id TEXT NOT NULL,
+            patient_name TEXT NOT NULL,
+            start_date TEXT NOT NULL,
+            end_date TEXT NOT NULL,
+            interval_days INTEGER NOT NULL,
+            tolerance INTEGER NOT NULL DEFAULT 0,
+            status TEXT NOT NULL DEFAULT 'active'
+        );
+        CREATE TABLE settings (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        );
+        INSERT INTO prescriptions
+            (patient_id, patient_name, start_date, end_date, interval_days, tolerance, status)
+        VALUES ('OLD1', 'Старый П.П.', '2026-03-01', '2026-03-10', 2, 1, 'active');
+        """
+    )
+    conn.commit()
+    conn.close()
+
+    monkeypatch.setattr(app_module, "DB_PATH", db_path)
+    with TestClient(app) as client:
+        items = client.get("/api/prescriptions").json()
+        assert len(items) == 9
+        assert all("injection_count" in item for item in items)
+        assert all("start_date" in item for item in items)
+        assert all(item["patient_id"] != "OLD1" for item in items)
+        schedule = client.get("/api/schedule").json()
+        assert schedule["metrics"]["total_injections"] == 82
+        assert schedule["needs_rebuild"] is False

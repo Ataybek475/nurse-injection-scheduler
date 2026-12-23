@@ -8,25 +8,37 @@ from typing import Iterable
 from .models import Injection, Prescription
 
 
-def generate_injections(presc: Prescription) -> list[Injection]:
-    """Построить все уколы одного курса с шагом ``interval_days``.
+def effective_tolerance(presc: Prescription) -> int:
+    """Допуск с учётом запрета двух уколов одного пациента в один день.
 
-    Уколы создаются на датах ``start, start + interval, ...`` до тех пор,
-    пока дата не превысит ``end``. Поэтому при ``start == end`` или при
-    интервале больше длины курса получается ровно один укол.
+    При интервале 1 день соседние уколы идут подряд, поэтому сдвиг сделал
+    бы возможным попадание двух уколов пациента в один день. Для такого
+    курса допуск фактически равен 0.
     """
+    if presc.interval_days == 1:
+        return 0
+    return presc.tolerance
+
+
+def generate_injections(presc: Prescription) -> list[Injection]:
+    """Построить уколы одного курса ровно ``injection_count`` раз.
+
+    Идеальные даты идут от ``start_date`` с шагом ``interval_days``.
+    Последняя идеальная дата равна
+    ``start_date + (injection_count - 1) * interval_days``.
+    """
+    tolerance = effective_tolerance(presc)
     injections: list[Injection] = []
-    current = presc.start
-    while current <= presc.end:
+    for index in range(presc.injection_count):
+        ideal = presc.start_date + timedelta(days=index * presc.interval_days)
         injections.append(
             Injection(
                 patient_id=presc.patient_id,
                 patient_name=presc.patient_name,
-                ideal_date=current,
-                tolerance=presc.tolerance,
+                ideal_date=ideal,
+                tolerance=tolerance,
             )
         )
-        current += timedelta(days=presc.interval_days)
     return injections
 
 

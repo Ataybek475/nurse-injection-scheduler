@@ -18,15 +18,26 @@ def _same_day(count: int, ideal: date, tolerance: int) -> list[Injection]:
     ]
 
 
-def test_zero_tolerance_keeps_ideal_dates_and_marks_conflicts() -> None:
+def test_zero_tolerance_keeps_ideal_dates_without_conflicts() -> None:
     ideal = date(2026, 3, 10)
     injections = _same_day(3, ideal, tolerance=0)
     schedule = greedy_schedule(injections, max_per_day=2)
     assert [item.scheduled_date for item in schedule.injections] == [ideal] * 3
     assert schedule.max_load == 3
+    # max_per_day — только ориентир, а не ошибка и не запрет.
     assert is_feasible(schedule.load, 2) is False
-    assert [item.conflict for item in schedule.injections] == [False, False, True]
-    assert [item.conflict for item in injections] == [False, False, False]
+    assert all(item.conflict is False for item in schedule.injections)
+    assert all(item.conflict is False for item in injections)
+
+
+def test_no_hard_limit_places_all_injections_even_over_guideline() -> None:
+    ideal = date(2026, 3, 10)
+    schedule = greedy_schedule(_same_day(30, ideal, tolerance=1), max_per_day=2)
+    assert len(schedule.injections) == 30
+    assert sum(schedule.load.values()) == 30
+    assert schedule.max_load == 10
+    assert all(item.conflict is False for item in schedule.injections)
+    assert all(item.scheduled_date is not None for item in schedule.injections)
 
 
 def test_tolerance_one_balances_same_day_injections() -> None:
@@ -59,13 +70,49 @@ def test_max_load_does_not_exceed_limit_when_capacity_exists() -> None:
     )
 
 
-def test_all_days_over_limit_marks_conflicts_but_balances() -> None:
-    ideal = date(2026, 3, 10)
-    schedule = greedy_schedule(_same_day(10, ideal, tolerance=1), max_per_day=2)
-    assert schedule.max_load == 4
-    assert is_feasible(schedule.load, 2) is False
-    assert sum(item.conflict for item in schedule.injections) == 4
-    assert sum(schedule.load.values()) == 10
+def test_same_patient_never_gets_two_injections_in_one_day() -> None:
+    base = date(2026, 3, 10)
+    patient_items = [
+        Injection("P1", "Один П.П.", base + timedelta(days=2 * index), tolerance=2)
+        for index in range(4)
+    ]
+    others = [
+        Injection(f"Q{index:02d}", f"Другой {index}", base, tolerance=2)
+        for index in range(16)
+    ]
+    schedule = greedy_schedule(patient_items + others, max_per_day=4)
+    p1_dates = [
+        item.scheduled_date for item in schedule.injections if item.patient_id == "P1"
+    ]
+    assert len(p1_dates) == 4
+    assert len(set(p1_dates)) == 4
+    for item in patient_items:
+        scheduled = next(
+            result.scheduled_date
+            for result in schedule.injections
+            if result.patient_id == "P1" and result.ideal_date == item.ideal_date
+        )
+        assert scheduled is not None
+        assert abs((scheduled - item.ideal_date).days) <= item.tolerance
+
+
+def test_fixed_done_injections_stay_fixed_and_block_patient_day() -> None:
+    base = date(2026, 3, 10)
+    fixed = Injection(
+        "P1", "Один П.П.", base, scheduled_date=base, tolerance=0
+    )
+    pending = [
+        Injection("P1", "Один П.П.", base + timedelta(days=2), tolerance=2),
+        Injection("P2", "Второй В.В.", base, tolerance=1),
+    ]
+    schedule = greedy_schedule(pending, max_per_day=2, fixed=[fixed])
+    assert len(schedule.injections) == 2
+    p1_pending = next(
+        item for item in schedule.injections if item.patient_id == "P1"
+    )
+    assert p1_pending.scheduled_date is not None
+    assert p1_pending.scheduled_date != base
+    assert abs((p1_pending.scheduled_date - p1_pending.ideal_date).days) <= 2
 
 
 def test_output_is_sorted_by_ideal_date_and_has_metrics() -> None:
@@ -91,6 +138,13 @@ def test_empty_injections() -> None:
     assert schedule.max_load == 0
     assert schedule.avg_load == 0.0
     assert schedule.std_load == 0.0
+
+
+def test_negative_tolerance_is_rejected() -> None:
+    bad = Injection("P1", "Первый", date(2026, 3, 10))
+    bad.tolerance = -1
+    with pytest.raises(ValueError):
+        greedy_schedule([bad], max_per_day=8)
 
 
 @pytest.mark.parametrize("limit", [0, -1, True, 1.5])

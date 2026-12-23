@@ -40,15 +40,17 @@ def generate_benchmark_prescriptions(
     prescriptions: list[Prescription] = []
     for index in range(n_patients):
         start = BENCHMARK_START + timedelta(days=rng.randint(0, 21))
-        end = start + timedelta(days=rng.choice((6, 8)))
+        span = rng.choice((6, 8))
+        interval = rng.choice((2, 2, 3))
+        tolerance = rng.choice((0, 1, 1))
         prescriptions.append(
             Prescription(
                 patient_id=f"B{index + 1:03d}",
                 patient_name=f"Пациент {index + 1:03d}",
-                start=start,
-                end=end,
-                interval_days=rng.choice((2, 2, 3)),
-                tolerance=rng.choice((0, 1, 1)),
+                start_date=start,
+                interval_days=interval,
+                injection_count=span // interval + 1,
+                tolerance=tolerance,
             )
         )
     return prescriptions

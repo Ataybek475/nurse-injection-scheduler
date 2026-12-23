@@ -180,17 +180,17 @@ def to_html_calendar(
     filename: str = "calendar.html",
     max_per_day: int = DEFAULT_MAX_PER_DAY,
 ) -> Path:
-    """Сохранить HTML-календарь с подсветкой перегруженных дней.
+    """Сохранить HTML-календарь с подсветкой дней выше ориентира нагрузки.
 
-    День считается перегруженным и подсвечивается красным, если его
-    нагрузка строго больше ``max_per_day``. День с нагрузкой ровно
-    ``max_per_day`` выделяется жёлтым как заполненный до лимита.
+    ``max_per_day`` — не жёсткий лимит, а ориентир для подсветки: день с
+    нагрузкой строго больше ориентира выделяется красным, день ровно на
+    ориентире — жёлтым. Уколы при этом не блокируются.
 
     Args:
         schedule: Расписание с датами уколов.
         week_start: Дата, с которой начинается календарь.
         filename: Путь к HTML-файлу.
-        max_per_day: Лимит уколов в день для цветовой подсветки.
+        max_per_day: Ориентир высокой нагрузки для цветовой подсветки.
 
     Returns:
         Путь к сохранённому файлу.
@@ -214,18 +214,14 @@ def to_html_calendar(
             "</tr>"
         )
 
-    overloaded_days = sum(
-        1 for load in schedule.load.values() if load > max_per_day
-    )
-    conflicts = sum(1 for injection in schedule.injections if injection.conflict)
     cards = "".join(
         [
             _summary_card("Период", f"{start.strftime('%d.%m.%Y')} — {end.strftime('%d.%m.%Y')}"),
             _summary_card("Всего уколов", str(len(schedule.injections))),
-            _summary_card("Макс. нагрузка", f"{schedule.max_load} из {max_per_day}"),
+            _summary_card("Макс. нагрузка", str(schedule.max_load)),
             _summary_card("Средняя нагрузка", f"{schedule.avg_load:.2f}"),
-            _summary_card("Перегруженные дни", str(overloaded_days)),
-            _summary_card("Конфликты", str(conflicts)),
+            _summary_card("Разброс (std)", f"{schedule.std_load:.2f}"),
+            _summary_card("Ориентир нагрузки", str(max_per_day)),
         ]
     )
 
@@ -242,12 +238,12 @@ def to_html_calendar(
 <body>
   <div class="page">
     <h1>Расписание уколов</h1>
-    <p class="subtitle">Период: {start.isoformat()} — {end.isoformat()}. Лимит уколов в день: {max_per_day}.</p>
+    <p class="subtitle">Период: {start.isoformat()} — {end.isoformat()}. Ориентир высокой нагрузки: {max_per_day} уколов в день (не ограничение).</p>
     <div class="cards">{cards}</div>
     <div class="legend">
-      <span class="l-normal">В пределах лимита</span>
-      <span class="l-full">Ровно на лимите</span>
-      <span class="l-over">Перегрузка: больше {max_per_day}</span>
+      <span class="l-normal">В пределах ориентира</span>
+      <span class="l-full">Ровно на ориентире</span>
+      <span class="l-over">Выше ориентира: больше {max_per_day}</span>
       <span class="l-empty">Нет уколов</span>
     </div>
     <div class="table-wrap">
@@ -317,8 +313,7 @@ def _ics_event_lines(
         f"Пациент: {injection.patient_name} ({injection.patient_id})\n"
         f"Идеальная дата: {injection.ideal_date.isoformat()}\n"
         f"Фактическая дата: {day.isoformat()}\n"
-        f"Сдвиг: {shift:+d} дн.\n"
-        f"Конфликт: {'да' if injection.conflict else 'нет'}"
+        f"Сдвиг: {shift:+d} дн."
     )
     return [
         "BEGIN:VEVENT",

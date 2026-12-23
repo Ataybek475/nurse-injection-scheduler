@@ -32,79 +32,79 @@ class RunResult:
 
 
 def build_demo_data() -> dict[str, Any]:
-    """Вернуть встроенный демонстрационный набор из 9 пациентов."""
+    """Вернуть встроенный демонстрационный набор из 9 пациентов (82 укола)."""
     return {
         "prescriptions": [
             {
                 "patient_id": "P001",
                 "patient_name": "Иванов И.И.",
                 "start": "2026-03-03",
-                "end": "2026-03-15",
                 "interval_days": 2,
+                "injection_count": 7,
                 "tolerance": 1,
             },
             {
                 "patient_id": "P002",
                 "patient_name": "Петрова А.С.",
                 "start": "2026-03-03",
-                "end": "2026-03-13",
                 "interval_days": 1,
+                "injection_count": 11,
                 "tolerance": 0,
             },
             {
                 "patient_id": "P003",
                 "patient_name": "Смирнов Д.В.",
                 "start": "2026-03-03",
-                "end": "2026-03-17",
                 "interval_days": 3,
+                "injection_count": 5,
                 "tolerance": 1,
             },
             {
                 "patient_id": "P004",
                 "patient_name": "Кузнецова Е.А.",
                 "start": "2026-03-04",
-                "end": "2026-03-18",
                 "interval_days": 2,
+                "injection_count": 8,
                 "tolerance": 1,
             },
             {
                 "patient_id": "P005",
                 "patient_name": "Соколов М.Н.",
                 "start": "2026-03-05",
-                "end": "2026-03-19",
                 "interval_days": 1,
+                "injection_count": 15,
                 "tolerance": 1,
             },
             {
                 "patient_id": "P006",
                 "patient_name": "Попова О.И.",
                 "start": "2026-03-06",
-                "end": "2026-03-20",
                 "interval_days": 3,
+                "injection_count": 5,
                 "tolerance": 0,
             },
             {
                 "patient_id": "P007",
                 "patient_name": "Лебедев К.П.",
                 "start": "2026-03-03",
-                "end": "2026-03-21",
                 "interval_days": 2,
+                "injection_count": 10,
                 "tolerance": 1,
             },
             {
                 "patient_id": "P008",
                 "patient_name": "Козлова Н.В.",
                 "start": "2026-03-04",
-                "end": "2026-03-17",
                 "interval_days": 1,
+                "injection_count": 14,
                 "tolerance": 1,
             },
             {
                 "patient_id": "P009",
                 "patient_name": "Новиков С.А.",
                 "start": "2026-03-09",
-                "end": "2026-03-21",
                 "interval_days": 2,
+                "injection_count": 7,
                 "tolerance": 0,
             },
         ],
@@ -152,6 +152,7 @@ def parse_input(data: Any) -> tuple[list[Prescription], dict[str, Any]]:
     raw_settings = data.get("settings", {})
     if not isinstance(raw_settings, Mapping):
         raise ValueError("Поле 'settings' должно быть объектом")
+    # max_per_day необязателен: это только ориентир для подсветки нагрузки.
     max_per_day = raw_settings.get("max_per_day", DEFAULT_MAX_PER_DAY)
     if (
         isinstance(max_per_day, bool)
@@ -286,17 +287,16 @@ def run_prescriptions(
 def format_metrics_text(result: RunResult, algorithm: str) -> str:
     """Текстовая сводка метрик для консоли."""
     schedule = result.schedule
-    conflicts = sum(1 for injection in schedule.injections if injection.conflict)
     imbalance = schedule.max_load - schedule.avg_load
     return "\n".join(
         [
             "Метрики:",
             f"  Всего уколов: {len(schedule.injections)}",
-            f"  Максимальная нагрузка: {schedule.max_load} (лимит {result.max_per_day})",
+            f"  Максимальная нагрузка: {schedule.max_load}",
             f"  Средняя нагрузка: {schedule.avg_load:.3f}",
             f"  Стандартное отклонение: {schedule.std_load:.3f}",
             f"  Неравномерность (max - avg): {imbalance:.3f}",
-            f"  Конфликты жадного алгоритма: {conflicts}",
+            f"  Ориентир высокой нагрузки в день: {result.max_per_day} (не ограничение)",
             f"  Время работы ({algorithm}): {result.elapsed:.4f} с",
         ]
     )

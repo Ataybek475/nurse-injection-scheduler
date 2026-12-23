@@ -1,0 +1,435 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Расписание уколов — медсестра</title>
+<style>
+:root {
+  --bg: #f1f5f9; --card: #ffffff; --text: #0f172a; --muted: #64748b;
+  --border: #e2e8f0; --primary: #2563eb; --primary-dark: #1d4ed8;
+  --teal: #0f766e; --green: #15803d; --green-bg: #dcfce7;
+  --amber: #b45309; --amber-bg: #fef3c7; --red: #b91c1c; --red-bg: #fee2e2;
+  --gray-bg: #e2e8f0;
+}
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.45; }
+body.busy { cursor: progress; }
+body.busy button { opacity: .65; }
+.topbar { background: linear-gradient(120deg, var(--teal), var(--primary)); color: #fff; padding: 1.4rem 0 1.6rem; }
+.topbar h1 { margin: 0; font-size: 1.7rem; }
+.subtitle { margin: .3rem 0 0; opacity: .9; font-size: .95rem; }
+.wrap { max-width: 1280px; margin: 0 auto; padding: 0 1rem; }
+main.wrap { padding-top: 1.2rem; padding-bottom: 3rem; display: flex; flex-direction: column; gap: 1rem; }
+.card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 1rem 1.1rem 1.1rem; box-shadow: 0 1px 2px rgba(15,23,42,.05); }
+.card h2 { margin: 0 0 .8rem; font-size: 1.1rem; }
+.metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: .7rem; }
+.metric { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: .75rem .9rem; box-shadow: 0 1px 2px rgba(15,23,42,.05); }
+.metric .label { font-size: .78rem; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
+.metric .value { font-size: 1.55rem; font-weight: 700; margin-top: .15rem; }
+.metric .hint { font-size: .78rem; color: var(--muted); }
+.metric.done .value { color: var(--green); }
+.metric.pending .value { color: var(--amber); }
+.metric.cancelled .value { color: var(--muted); }
+.metric.alert .value { color: var(--red); }
+.controls-row { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
+.spacer { flex: 1 1 auto; }
+.limit-label { display: flex; align-items: center; gap: .4rem; font-size: .9rem; color: var(--muted); }
+input, button { font: inherit; }
+input[type="text"], input[type="number"], input[type="date"], input:not([type]) { width: 100%; padding: .5rem .6rem; border: 1px solid var(--border); border-radius: 8px; background: #fff; color: var(--text); }
+.limit-label input { width: 5rem; }
+.btn { appearance: none; border: 1px solid var(--border); background: #fff; color: var(--text); border-radius: 9px; padding: .52rem .9rem; cursor: pointer; font-weight: 600; font-size: .9rem; transition: background .15s, border-color .15s; }
+.btn:hover:not(:disabled) { background: #f8fafc; border-color: #cbd5e1; }
+.btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+.btn.primary:hover:not(:disabled) { background: var(--primary-dark); }
+.btn:disabled { cursor: not-allowed; opacity: .6; }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: .7rem .8rem; align-items: end; }
+.form-grid label { display: flex; flex-direction: column; gap: .25rem; font-size: .82rem; color: var(--muted); font-weight: 600; }
+.form-actions { display: flex; align-items: end; }
+.form-actions .btn { width: 100%; }
+.error { margin-top: .7rem; padding: .55rem .75rem; border-radius: 9px; background: var(--red-bg); color: var(--red); font-size: .9rem; }
+.status { margin-top: .7rem; font-size: .9rem; padding: .5rem .75rem; border-radius: 9px; display: none; }
+.status.show { display: block; }
+.status.ok { background: var(--green-bg); color: var(--green); }
+.status.error { background: var(--red-bg); color: var(--red); }
+.status.info { background: #dbeafe; color: var(--primary-dark); }
+.banner { margin-top: .7rem; padding: .55rem .75rem; border-radius: 9px; background: var(--amber-bg); color: var(--amber); font-size: .9rem; font-weight: 600; }
+.hidden { display: none !important; }
+.muted { color: var(--muted); }
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+th, td { text-align: left; padding: .5rem .55rem; border-bottom: 1px solid var(--border); vertical-align: middle; }
+th { color: var(--muted); font-size: .78rem; text-transform: uppercase; letter-spacing: .03em; white-space: nowrap; }
+tr.cancelled-row td { color: var(--muted); background: #f8fafc; }
+.calendar-wrap { overflow-x: auto; padding-bottom: .2rem; }
+.calendar-inner { min-width: 1080px; }
+.weekday-row, .week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .5rem; }
+.weekday-row { margin-bottom: .4rem; }
+.weekday-row > div { text-align: center; font-size: .8rem; font-weight: 700; color: var(--muted); padding: .3rem 0; }
+.week { margin-bottom: .5rem; }
+.day { border: 1px solid var(--border); border-radius: 10px; padding: .45rem; background: #fbfdff; min-height: 92px; display: flex; flex-direction: column; gap: .35rem; }
+.day.empty { background: #f8fafc; }
+.day.overloaded { border-color: #fca5a5; background: #fff5f5; }
+.day-head { display: flex; align-items: center; justify-content: space-between; gap: .3rem; }
+.day-date { font-weight: 700; font-size: .85rem; }
+.day-load { font-size: .72rem; color: var(--muted); background: var(--gray-bg); border-radius: 999px; padding: .08rem .42rem; white-space: nowrap; }
+.day-load.bad { background: var(--red-bg); color: var(--red); font-weight: 700; }
+.inj-list { display: flex; flex-direction: column; gap: .35rem; }
+.inj { border: 1px solid var(--border); border-left: 4px solid var(--amber); border-radius: 8px; padding: .35rem .45rem; background: #fff; font-size: .8rem; }
+.inj.status-done { border-left-color: var(--green); background: #f6fdf8; }
+.inj.status-cancelled { border-left-color: #94a3b8; background: #f8fafc; opacity: .85; }
+.inj.status-cancelled .inj-name { text-decoration: line-through; color: var(--muted); }
+.inj-line { display: flex; gap: .35rem; align-items: baseline; flex-wrap: wrap; }
+.inj-date { font-weight: 700; font-size: .76rem; color: var(--primary-dark); background: #eff6ff; border-radius: 6px; padding: 0 .3rem; }
+.inj-name { font-weight: 600; }
+.inj-meta { display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; margin-top: .18rem; color: var(--muted); }
+.inj-pid { font-size: .72rem; }
+.badge { display: inline-block; border-radius: 999px; padding: .05rem .45rem; font-size: .7rem; font-weight: 700; letter-spacing: .01em; white-space: nowrap; }
+.badge.pending { background: var(--amber-bg); color: var(--amber); }
+.badge.done { background: var(--green-bg); color: var(--green); }
+.badge.cancelled { background: var(--gray-bg); color: #475569; }
+.ideal { font-size: .7rem; color: var(--muted); }
+.completed { font-size: .7rem; color: var(--green); margin-top: .15rem; }
+.inj-actions { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .35rem; }
+.mini { appearance: none; border: 1px solid var(--border); background: #fff; border-radius: 7px; padding: .22rem .45rem; font-size: .72rem; font-weight: 600; cursor: pointer; color: var(--text); }
+.mini:hover:not(:disabled) { background: #f1f5f9; }
+.mini.done-btn { background: var(--green-bg); border-color: #86efac; color: var(--green); }
+.mini.ghost { color: var(--muted); }
+.presc-cancelled-note { font-size: .7rem; color: var(--muted); margin-top: .2rem; }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="wrap">
+    <h1>Расписание уколов</h1>
+    <p class="subtitle">Интерактивный планировщик для медсестры: назначения, календарь по дням недели и отметки о выполнении</p>
+  </div>
+</header>
+<main class="wrap">
+  <section class="metrics" aria-label="Метрики">
+    <div class="metric"><div class="label">Всего уколов</div><div class="value" id="m-total">—</div><div class="hint" id="m-total-hint">ожидает + выполнено</div></div>
+    <div class="metric done"><div class="label">Выполнено</div><div class="value" id="m-done">—</div><div class="hint">дата зафиксирована</div></div>
+    <div class="metric pending"><div class="label">Ожидает</div><div class="value" id="m-pending">—</div><div class="hint">можно пересчитать</div></div>
+    <div class="metric cancelled"><div class="label">Отменено</div><div class="value" id="m-cancelled">—</div><div class="hint">уколы и назначения</div></div>
+    <div class="metric"><div class="label">Макс. нагрузка</div><div class="value" id="m-max">—</div><div class="hint" id="m-limit-hint">лимит в день: —</div></div>
+    <div class="metric"><div class="label">Средняя нагрузка</div><div class="value" id="m-avg">—</div><div class="hint">уколов в день с работой</div></div>
+    <div class="metric" id="m-overloaded-card"><div class="label">Перегруженные дни</div><div class="value" id="m-overloaded">—</div><div class="hint">дней сверх лимита</div></div>
+  </section>
+
+  <section class="card">
+    <h2>Пересчёт расписания</h2>
+    <div class="controls-row">
+      <button id="btn-rebuild-greedy" class="btn primary" type="button">Пересчитать расписание (greedy)</button>
+      <button id="btn-rebuild-exact" class="btn" type="button">Точный пересчёт (exact)</button>
+      <span class="spacer"></span>
+      <label class="limit-label">Лимит уколов в день
+        <input id="limit-input" type="number" min="1" step="1" value="8">
+      </label>
+      <button id="btn-save-limit" class="btn" type="button">Сохранить лимит</button>
+    </div>
+    <div id="status" class="status" role="status"></div>
+    <div id="needs-rebuild" class="banner hidden">Есть изменения. Нажмите «Пересчитать расписание», чтобы распределить уколы заново.</div>
+  </section>
+
+  <section class="card">
+    <h2>Добавить назначение</h2>
+    <form id="add-form" class="form-grid" autocomplete="off">
+      <label>ФИО пациента<input name="patient_name" required placeholder="Иванов И.И."></label>
+      <label>ID пациента<input name="patient_id" required placeholder="P010"></label>
+      <label>Дата начала<input name="start" type="date" required></label>
+      <label>Дата окончания<input name="end" type="date" required></label>
+      <label>Интервал, дней<input name="interval_days" type="number" min="1" step="1" value="1" required></label>
+      <label>Допуск, ± дней<input name="tolerance" type="number" min="0" step="1" value="1" required></label>
+      <div class="form-actions"><button type="submit" class="btn primary">Добавить</button></div>
+    </form>
+    <div id="form-error" class="error hidden"></div>
+  </section>
+
+  <section class="card">
+    <h2>Назначения</h2>
+    <div class="table-wrap">
+      <table id="presc-table">
+        <thead><tr><th>ID</th><th>Пациент</th><th>ID пациента</th><th>Курс</th><th>Интервал</th><th>Допуск</th><th>Статус</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <p id="presc-empty" class="muted hidden">Назначений пока нет.</p>
+  </section>
+
+  <section class="card">
+    <h2>Календарь по дням недели</h2>
+    <div class="calendar-wrap">
+      <div class="calendar-inner">
+        <div class="weekday-row">
+          <div>Понедельник</div><div>Вторник</div><div>Среда</div><div>Четверг</div><div>Пятница</div><div>Суббота</div><div>Воскресенье</div>
+        </div>
+        <div id="calendar"></div>
+      </div>
+    </div>
+    <p id="calendar-empty" class="muted hidden">Уколов пока нет. Добавьте назначение и нажмите «Пересчитать расписание».</p>
+  </section>
+</main>
+<script>
+(function () {
+  "use strict";
+  const $ = (sel) => document.querySelector(sel);
+  const STATUS_LABELS = { pending: "Ожидает", done: "Выполнен", cancelled: "Отменён" };
+  const statusBox = $("#status");
+  let busy = false;
+
+  function escapeHtml(value) {
+    return String(value == null ? "" : value).replace(/[&<>"']/g, (ch) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    }[ch]));
+  }
+  function shortDate(iso) {
+    if (!iso) return "—";
+    const parts = String(iso).split("-");
+    return parts.length === 3 ? parts[2] + "." + parts[1] : String(iso);
+  }
+  function fullDate(iso) {
+    if (!iso) return "—";
+    const parts = String(iso).split("-");
+    return parts.length === 3 ? parts[2] + "." + parts[1] + "." + parts[0] : String(iso);
+  }
+  function formatDateTime(value) {
+    if (!value) return "";
+    const parsed = new Date(value);
+    if (Number.isNaN(parsed.getTime())) return String(value);
+    try { return parsed.toLocaleString("ru-RU"); } catch (err) { return String(value); }
+  }
+  function setStatus(text, kind) {
+    statusBox.textContent = text || "";
+    statusBox.className = "status" + (text ? " show " + (kind || "info") : "");
+  }
+  async function api(url, options) {
+    const response = await fetch(url, options || {});
+    let data = null;
+    try { data = await response.json(); } catch (err) { data = null; }
+    if (!response.ok) {
+      let message = "Ошибка " + response.status;
+      if (data && data.detail) {
+        message = typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail);
+      } else if (data && data.error) {
+        message = data.error;
+      }
+      throw new Error(message);
+    }
+    return data;
+  }
+  function jsonOptions(method, payload) {
+    return {
+      method: method,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    };
+  }
+
+  const state = { schedule: null, prescriptions: [] };
+
+  function renderMetrics(schedule) {
+    const m = (schedule && schedule.metrics) || {};
+    const limit = schedule ? schedule.max_per_day : 0;
+    $("#m-total").textContent = m.total_injections != null ? m.total_injections : "—";
+    $("#m-done").textContent = m.done != null ? m.done : "—";
+    $("#m-pending").textContent = m.pending != null ? m.pending : "—";
+    $("#m-cancelled").textContent = m.cancelled != null ? m.cancelled : "—";
+    $("#m-max").textContent = m.max_load != null ? m.max_load : "—";
+    $("#m-avg").textContent = m.avg_load != null ? Number(m.avg_load).toFixed(2) : "—";
+    $("#m-overloaded").textContent = m.overloaded_days != null ? m.overloaded_days : "—";
+    $("#m-limit-hint").textContent = "лимит в день: " + limit;
+    $("#m-overloaded-card").classList.toggle("alert", (m.overloaded_days || 0) > 0);
+    const limitInput = $("#limit-input");
+    if (document.activeElement !== limitInput) limitInput.value = limit;
+    $("#needs-rebuild").classList.toggle("hidden", !schedule.needs_rebuild);
+  }
+
+  function renderInjection(inj) {
+    const status = inj.status;
+    const label = STATUS_LABELS[status] || status;
+    const day = inj.scheduled_date || inj.ideal_date;
+    const idealNote = inj.ideal_date && inj.scheduled_date && inj.ideal_date !== inj.scheduled_date
+      ? '<span class="ideal">по плану: ' + escapeHtml(shortDate(inj.ideal_date)) + "</span>" : "";
+    let actions = "";
+    if (inj.prescription_status === "cancelled") {
+      actions = '<div class="presc-cancelled-note">Назначение отменено</div>';
+    } else if (status === "pending") {
+      actions = '<button class="mini done-btn" data-action="status" data-id="' + inj.id + '" data-status="done">Отметить выполненным</button>' +
+        '<button class="mini ghost" data-action="status" data-id="' + inj.id + '" data-status="cancelled">Отменить укол</button>';
+    } else if (status === "done") {
+      actions = '<button class="mini ghost" data-action="status" data-id="' + inj.id + '" data-status="pending">Вернуть в ожидание</button>';
+    } else {
+      actions = '<button class="mini ghost" data-action="status" data-id="' + inj.id + '" data-status="pending">Вернуть в ожидание</button>';
+    }
+    const completed = status === "done" && inj.completed_at
+      ? '<div class="completed">Выполнен: ' + escapeHtml(formatDateTime(inj.completed_at)) + "</div>" : "";
+    return '<div class="inj status-' + escapeHtml(status) + '" data-inj-id="' + inj.id + '">' +
+      '<div class="inj-line"><span class="inj-date" title="' + escapeHtml(fullDate(day)) + '">' + escapeHtml(shortDate(day)) + '</span>' +
+      '<span class="inj-name">' + escapeHtml(inj.patient_name) + "</span></div>" +
+      '<div class="inj-meta"><span class="inj-pid">' + escapeHtml(inj.patient_id) + '</span>' +
+      '<span class="badge ' + escapeHtml(status) + '">' + escapeHtml(label) + "</span>" + idealNote + "</div>" +
+      completed + '<div class="inj-actions">' + actions + "</div></div>";
+  }
+
+  function renderCalendar(schedule) {
+    const days = (schedule && schedule.days) || [];
+    const calendar = $("#calendar");
+    if (!days.length) {
+      calendar.innerHTML = "";
+      $("#calendar-empty").classList.remove("hidden");
+      return;
+    }
+    $("#calendar-empty").classList.add("hidden");
+    let html = "";
+    for (let i = 0; i < days.length; i += 7) {
+      const week = days.slice(i, i + 7);
+      html += '<div class="week">';
+      for (const day of week) {
+        const overloaded = day.overloaded ? " overloaded" : "";
+        const empty = day.injections.length ? "" : " empty";
+        html += '<div class="day' + overloaded + empty + '">' +
+          '<div class="day-head"><span class="day-date">' + escapeHtml(shortDate(day.date)) + '</span>' +
+          '<span class="day-load' + (day.overloaded ? " bad" : "") + '" title="' + escapeHtml(day.weekday_name) + '">' +
+          day.load + " / " + schedule.max_per_day + "</span></div>" +
+          '<div class="inj-list">';
+        for (const inj of day.injections) html += renderInjection(inj);
+        html += "</div></div>";
+      }
+      html += "</div>";
+    }
+    calendar.innerHTML = html;
+  }
+
+  function renderPrescriptions() {
+    const items = state.prescriptions || [];
+    const tbody = $("#presc-table tbody");
+    $("#presc-empty").classList.toggle("hidden", items.length > 0);
+    tbody.innerHTML = items.map((p) => {
+      const active = p.status === "active";
+      const badge = active ? '<span class="badge done">Активно</span>' : '<span class="badge cancelled">Отменено</span>';
+      const action = active
+        ? '<button class="mini ghost" data-action="cancel-presc" data-id="' + p.id + '">Отменить</button>'
+        : "";
+      return '<tr class="' + (active ? "" : "cancelled-row") + '"><td>' + p.id + "</td><td>" + escapeHtml(p.patient_name) +
+        "</td><td>" + escapeHtml(p.patient_id) + "</td><td>" + fullDate(p.start) + " — " + fullDate(p.end) +
+        "</td><td>" + p.interval_days + " дн.</td><td>±" + p.tolerance + " дн.</td><td>" + badge + "</td><td>" + action + "</td></tr>";
+    }).join("");
+  }
+
+  async function refresh() {
+    try {
+      const results = await Promise.all([api("/api/schedule"), api("/api/prescriptions")]);
+      state.schedule = results[0];
+      state.prescriptions = results[1];
+      renderMetrics(state.schedule);
+      renderCalendar(state.schedule);
+      renderPrescriptions();
+    } catch (err) {
+      setStatus("Не удалось загрузить данные: " + err.message, "error");
+    }
+  }
+
+  async function runAction(action, progressText) {
+    if (busy) return;
+    busy = true;
+    document.body.classList.add("busy");
+    if (progressText) setStatus(progressText, "info");
+    try {
+      await action();
+    } catch (err) {
+      setStatus(err.message, "error");
+    } finally {
+      busy = false;
+      document.body.classList.remove("busy");
+      await refresh();
+    }
+  }
+
+  async function rebuild(algorithm) {
+    if (busy) return;
+    await runAction(async () => {
+      const data = await api("/api/schedule/rebuild?algorithm=" + encodeURIComponent(algorithm), { method: "POST" });
+      const m = data.metrics || {};
+      setStatus("Расписание пересчитано (" + algorithm + "): макс. нагрузка " + m.max_load +
+        ", перегруженных дней: " + (m.overloaded_days || 0) + ".", "ok");
+    }, algorithm === "exact" ? "Точный пересчёт… Это может занять несколько секунд." : "Пересчитываем расписание…");
+  }
+
+  document.addEventListener("click", async (event) => {
+    const button = event.target.closest("button[data-action]");
+    if (!button || busy) return;
+    const action = button.dataset.action;
+    if (action === "status") {
+      const id = button.dataset.id;
+      const status = button.dataset.status;
+      await runAction(async () => {
+        await api("/api/injections/" + id + "/status", jsonOptions("PATCH", { status: status }));
+        if (status === "done") setStatus("Укол отмечен выполненным. Дата зафиксирована и не изменится при пересчёте.", "ok");
+        else if (status === "pending") setStatus("Укол возвращён в ожидание.", "ok");
+        else setStatus("Укол отменён.", "ok");
+      }, "Сохраняем статус…");
+    } else if (action === "cancel-presc") {
+      const id = button.dataset.id;
+      if (!window.confirm("Отменить назначение? Невыполненные уколы пациента будут удалены из расписания.")) return;
+      await runAction(async () => {
+        await api("/api/prescriptions/" + id, { method: "DELETE" });
+        setStatus("Назначение отменено. Нажмите «Пересчитать расписание», чтобы перебалансировать остальные уколы.", "ok");
+      }, "Отменяем назначение…");
+    }
+  });
+
+  $("#add-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (busy) return;
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const payload = {
+      patient_name: String(data.get("patient_name") || "").trim(),
+      patient_id: String(data.get("patient_id") || "").trim(),
+      start: String(data.get("start") || ""),
+      end: String(data.get("end") || ""),
+      interval_days: Number(data.get("interval_days")),
+      tolerance: Number(data.get("tolerance"))
+    };
+    const errorBox = $("#form-error");
+    errorBox.classList.add("hidden");
+    errorBox.textContent = "";
+    busy = true;
+    document.body.classList.add("busy");
+    try {
+      const created = await api("/api/prescriptions", jsonOptions("POST", payload));
+      form.reset();
+      form.elements.interval_days.value = 1;
+      form.elements.tolerance.value = 1;
+      setStatus("Пациент «" + created.patient_name + "» добавлен. Нажмите «Пересчитать расписание», чтобы распределить уколы.", "ok");
+    } catch (err) {
+      errorBox.textContent = err.message;
+      errorBox.classList.remove("hidden");
+    } finally {
+      busy = false;
+      document.body.classList.remove("busy");
+      await refresh();
+    }
+  });
+
+  $("#btn-rebuild-greedy").addEventListener("click", () => rebuild("greedy"));
+  $("#btn-rebuild-exact").addEventListener("click", () => rebuild("exact"));
+
+  $("#btn-save-limit").addEventListener("click", async () => {
+    if (busy) return;
+    const value = Number($("#limit-input").value);
+    if (!Number.isInteger(value) || value < 1) {
+      setStatus("Лимит должен быть целым числом ≥ 1.", "error");
+      return;
+    }
+    await runAction(async () => {
+      await api("/api/settings", jsonOptions("POST", { max_per_day: value }));
+      setStatus("Лимит " + value + " уколов в день сохранён. Нажмите «Пересчитать расписание».", "ok");
+    }, "Сохраняем лимит…");
+  });
+
+  refresh();
+})();
+</script>
+</body>
+</html>

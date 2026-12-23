@@ -6,6 +6,11 @@
 показывает результат в виде календаря и графиков. Всё работает локально, без
 внешних сервисов.
 
+Веб-приложение (`app.py` + `templates/index.html`) делает планировщик
+интерактивной системой для медсестры: назначения хранятся в SQLite
+(`data/app.db`), уколы отмечаются выполненными, а расписание пересчитывается
+по кнопке. Алгоритмы `greedy` и `exact` и команды CLI не изменились.
+
 ## Постановка задачи
 
 Врач выписывает пациенту курс уколов: с даты `start` по дату `end` с
@@ -97,6 +102,81 @@ python scripts/make_plots.py --output output/        # load_chart.png и complex
 его в корень репозитория. `scripts/run_demo.py` дополнительно сохраняет
 `greedy_*` и `exact_*` версии календаря, ICS и графика.
 
+## Веб-интерфейс медсестры
+
+Интерактивная страница открывается по адресу `/` после запуска сервера.
+Данные хранятся в SQLite-файле `data/app.db` (папка `data/` в `.gitignore`).
+При первом запуске с пустой базой сервис сам загружает демо-данные из
+`examples/demo_data.json` (9 пациентов, 82 укола) и строит расписание greedy,
+поэтому страница не бывает пустой.
+
+Как пользоваться:
+
+1. **Добавить назначение.** Заполните форму «Добавить назначение»: ФИО, ID
+   пациента, дата начала, дата окончания, интервал (дней) и допуск (± дней).
+   Нажмите «Добавить». Новые уколы появятся в календаре на идеальных датах.
+2. **Пересчитать расписание.** Нажмите «Пересчитать расписание (greedy)» или
+   «Точный пересчёт (exact)». Уколы распределятся по дням равномерно с учётом
+   лимита `max_per_day` (по умолчанию 8 уколов в день). Лимит меняется в поле
+   рядом с кнопками и кнопкой «Сохранить лимит».
+3. **Отметить выполнение.** В карточке укола нажмите «Отметить выполненным».
+   Укол получает статус «Выполнен», его дата фиксируется и не меняется при
+   следующих пересчётах. Кнопка «Вернуть в ожидание» снимает отметку,
+   «Отменить укол» переводит укол в статус «Отменён».
+4. **Отменить назначение.** В таблице «Назначения» нажмите «Отменить».
+   Назначение получает статус «Отменено», невыполненные уколы удаляются из
+   расписания, а выполненные остаются в истории.
+5. **Календарь и метрики.** Календарь сгруппирован по неделям (понедельник —
+   воскресенье). В каждой ячейке видны дата, нагрузка дня `N / лимит`,
+   пациенты, статусы и кнопки действий; дни сверх лимита подсвечены красным.
+   Сверху показаны метрики: всего уколов, выполнено, ожидает, отменено,
+   макс. и средняя нагрузка, перегруженные дни.
+
+Статусы сохраняются в базе сразу после нажатия. Страница обновляет данные через
+JSON API без полной перезагрузки и не сбрасывает демо-данные.
+
+### API
+
+| Метод | Путь | Что делает |
+|---|---|---|
+| GET | `/` | Интерактивная HTML-страница медсестры (`templates/index.html`) |
+| GET | `/api/prescriptions` | Список всех назначений (активных и отменённых) |
+| POST | `/api/prescriptions` | Добавить назначение: JSON `patient_id`, `patient_name`, `start`, `end`, `interval_days`, `tolerance`; ошибка валидации — 400 |
+| DELETE | `/api/prescriptions/{id}` | Отменить назначение (статус `cancelled`) |
+| POST | `/api/schedule/rebuild` | Пересчитать расписание: `algorithm=greedy` (по умолчанию) или `exact`, необязательно `max_per_day`, `time_limit` (query или JSON) |
+| GET | `/api/schedule` | Текущее расписание: дни, уколы с датами, пациентами и статусами, метрики |
+| PATCH | `/api/injections/{id}/status` | Статус укола: JSON `{"status": "done"}`, `"pending"` или `"cancelled"` |
+| GET | `/api/settings` | Текущий лимит `max_per_day` и флаг `needs_rebuild` |
+| POST | `/api/settings` | Сохранить лимит: JSON `{"max_per_day": 8}` |
+| GET | `/metrics` | JSON метрик демо-графика CLI (как раньше) |
+| GET | `/benchmark` | JSON из `output/benchmark_results.json` (размеры 10, 20, 30) |
+| GET | `/health` | `{"status": "ok"}` для health check Render |
+| GET | `/static/{filename}` | Файл из `output/`: `calendar.html`, `load_chart.png`, `complexity_chart.png`, `schedule.ics` и другие |
+
+Пример работы с API:
+
+```bash
+curl -s -X POST http://127.0.0.1:8000/api/prescriptions \
+  -H 'Content-Type: application/json' \
+  -d '{"patient_id":"P010","patient_name":"Иванов И.И.","start":"2026-03-03","end":"2026-03-09","interval_days":1,"tolerance":1}'
+curl -s -X POST 'http://127.0.0.1:8000/api/schedule/rebuild?algorithm=greedy'
+curl -s http://127.0.0.1:8000/api/schedule
+curl -s -X PATCH http://127.0.0.1:8000/api/injections/1/status \
+  -H 'Content-Type: application/json' -d '{"status":"done"}'
+```
+
+При пересчёте уже выполненные уколы (`done`) остаются на своей дате и
+занимают место в лимите дня; остальные уколы балансируются заново. Если
+точный алгоритм не находит допустимого расписания при заданном лимите,
+сервис использует greedy и пишет предупреждение в лог.
+
+> **Важно для Render:** на бесплатном плане диск эфемерный. Файл
+> `data/app.db` может пропасть при пересборке или перезапуске сервиса —
+> тогда демо-данные загрузятся заново. Для постоянного хранения нужна
+> внешняя база данных (например, PostgreSQL на Render или Supabase) либо
+> платный постоянный диск Render с переменной окружения
+> `SCHEDULER_DB_PATH=/var/data/app.db`. Подробнее — в [`DEPLOY.md`](DEPLOY.md).
+
 ## Деплой на Render
 
 Проект можно развернуть на [Render](https://render.com) как **веб-сервис**.
@@ -116,20 +196,27 @@ uvicorn app:app --host 0.0.0.0 --port 8000
 # или: python app.py  (порт берётся из переменной PORT, по умолчанию 8000)
 ```
 
-Эндпоинты:
+Эндпоинты веб-сервиса (полный список — в разделе «Веб-интерфейс медсестры»):
 
 | Метод | Путь | Что возвращает |
 |---|---|---|
-| GET | `/` | HTML-календарь `output/calendar.html` (запускает демо) |
-| GET | `/metrics` | JSON: `total_injections`, `max_load`, `avg_load`, `std_load`, `imbalance`, `conflicts` |
+| GET | `/` | Интерактивная HTML-страница медсестры (назначения, календарь, статусы) |
+| GET | `/api/schedule` | Текущее расписание и метрики из SQLite |
+| GET | `/api/prescriptions` | Список назначений |
+| POST | `/api/prescriptions` | Добавить назначение |
+| DELETE | `/api/prescriptions/{id}` | Отменить назначение |
+| POST | `/api/schedule/rebuild` | Пересчитать расписание (`algorithm=greedy` или `exact`) |
+| PATCH | `/api/injections/{id}/status` | Изменить статус укола (`done`, `pending`, `cancelled`) |
+| GET | `/metrics` | JSON метрик демо-графика CLI: `total_injections`, `max_load`, `avg_load`, `std_load`, `imbalance`, `conflicts` |
 | GET | `/benchmark` | JSON из `output/benchmark_results.json` (размеры 10, 20, 30) |
 | GET | `/health` | `{"status": "ok"}` для health check Render |
 | GET | `/static/{filename}` | Файл из `output/`: `calendar.html`, `load_chart.png`, `complexity_chart.png`, `schedule.ics` и другие |
 
-Демо идемпотентно: каждый запрос к `/` или `/metrics` заново генерирует
-`output/`, поэтому сервис можно вызывать многократно. Тяжёлых операций при
-старте сервера нет. Ошибки CLI возвращаются как HTML или JSON со статусом
-500 и пишутся в логи Render.
+`/metrics` по-прежнему запускает CLI-демо и заново генерирует `output/`.
+Интерактивные данные хранятся отдельно, в SQLite `data/app.db`, и не
+сбрасываются при обращении к `/metrics`. Тяжёлых операций при старте сервера
+нет. Ошибки CLI на `/metrics` возвращаются как JSON со статусом 500 и пишутся
+в логи Render.
 
 > Бесплатный план Render засыпает после 15 минут неактивности: первый запрос
 > после сна может занять 30–60 секунд (cold start). Бенчмарк на `/benchmark`
@@ -299,7 +386,10 @@ nurse-injection-scheduler/
 ├── pyproject.toml
 ├── render.yaml                # описание веб-сервиса для Render
 ├── .renderignore
-├── app.py                     # FastAPI-обёртка для Render
+├── app.py                     # FastAPI: интерактивный интерфейс, API и Render-эндпоинты
+├── storage.py                 # SQLite: назначения, уколы, статусы, пересчёт
+├── templates/
+│   └── index.html             # HTML/CSS/JS страница медсестры
 ├── benchmark_results.json
 ├── .gitignore
 ├── LICENSE
@@ -326,7 +416,7 @@ nurse-injection-scheduler/
 │   ├── test_plots.py
 │   ├── test_cli.py
 │   ├── test_benchmark.py
-│   └── test_app.py            # тесты веб-обёртки FastAPI
+│   └── test_app.py            # тесты веб-интерфейса и API (FastAPI)
 ├── examples/
 │   ├── demo_data.json         # 9 пациентов, 82 укола
 │   └── demo_data_large.json   # 50 пациентов для бенчмарка
@@ -338,6 +428,7 @@ nurse-injection-scheduler/
 │   ├── run_demo.py
 │   ├── benchmark.py
 │   └── make_plots.py
+├── data/                      # SQLite data/app.db, создаётся приложением, исключена из Git
 └── output/                    # создаётся командами, исключена из Git
     ├── calendar.html
     ├── calendar.png           # скриншот HTML-календаря
@@ -365,15 +456,17 @@ pytest
 PYTHONPATH=src pytest
 ```
 
-Проверено: **129 тестов проходят** (115 старых + 14 новых для веб-обёртки
-`tests/test_app.py`). Покрытие пакета `scheduler` — **98%**, покрытие `app.py` —
-**92%**, вместе — **97%** (измерено
-`coverage run --branch --source=app,scheduler -m pytest && coverage report -m`;
+Проверено: **163 теста проходят** (115 старых + 48 в `tests/test_app.py`).
+Покрытие пакета `scheduler` — **98%**, `storage.py` — **93%**, `app.py` — **95%**,
+вместе — **97%** (измерено
+`coverage run --branch --source=app,storage,scheduler -m pytest && coverage report -m`;
 пакет `coverage` не входит в обязательные зависимости). Тесты покрывают модели,
 генератор, оба алгоритма, метрики, текстовый/HTML/ICS-календарь, графики, CLI,
-бенчмарк, обработку ошибок и веб-эндпоинты (`/`, `/metrics`, `/benchmark`,
-`/health`, `/static/{filename}`). Пакет `httpx` в `requirements.txt` нужен для
-`fastapi.testclient.TestClient`.
+бенчмарк, обработку ошибок, веб-эндпоинты (`/`, `/metrics`, `/benchmark`,
+`/health`, `/static/{filename}`), а также API медсестры: добавление и отмену
+назначений, статусы уколов, пересчёт greedy/exact с фиксацией выполненных
+уколов, настройку лимита `max_per_day`. Пакет `httpx` в `requirements.txt`
+нужен для `fastapi.testclient.TestClient`.
 
 ## Автор
 
